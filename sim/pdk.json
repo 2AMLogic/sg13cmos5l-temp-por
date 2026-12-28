@@ -1,0 +1,40 @@
+{
+  "_comment": [
+    "IHP SG13CMOS5L wiring for sim/harness/ (issue #2). source is the one PDK pin of this repo:",
+    "scripts/setup-env.sh downloads that tarball, checks its sha256, and takes BOTH ihp-sg13g2/",
+    "and ihp-sg13cmos5l/ from it. Many CMOS5L files are links into the sibling tree, so",
+    "pdk.py also reads the sibling's revision marker: a pair from two revisions (for example a",
+    "shared store holding SG13G2 0.3.0 beside SG13CMOS5L dev) does not report the pinned version",
+    "and is refused by the sim/toolchain.json pdk_version check.",
+    "No IHP-Open-PDK release carries SG13CMOS5L, so the pin is a dev-branch commit.",
+    "A relative search root is resolved against the repository root.",
+    "osdi is loaded with pre_osdi inside the .control block."
+  ],
+  "name": "sg13cmos5l",
+  "default_variant": "ihp-sg13cmos5l",
+  "sibling_variant": "ihp-sg13g2",
+  "source": {
+    "repository": "IHP-GmbH/IHP-Open-PDK",
+    "branch": "dev",
+    "commit": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "tarball_url": "https://codeload.github.com/IHP-GmbH/IHP-Open-PDK/tar.gz/f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "tarball_sha256": "5eb6f8a9b0b2ecc4fa08cc30627668406f85b1a97834f278036c43f0c0dbc70b"
+  },
+  "model_lib": "libs.tech/ngspice/models/cornerMOSlv.lib",
+  "family_libs": {
+    "mos_lv": "libs.tech/ngspice/models/cornerMOSlv.lib",
+    "res": "libs.tech/ngspice/models/cornerRES.lib",
+    "cap": "libs.tech/ngspice/models/cornerCAP.lib",
+    "pnp": "libs.tech/ngspice/models/cornerPNP.lib"
+  },
+  "osdi": [
+    "libs.tech/ngspice/osdi/psp103.osdi",
+    "libs.tech/ngspice/osdi/psp103_nqs.osdi",
+    "libs.tech/ngspice/osdi/r3_cmc.osdi",
+    "libs.tech/ngspice/osdi/mosvar.osdi",
+    "libs.tech/ngspice/osdi/cap_cmomi.osdi",
+    "libs.tech/ngspice/osdi/cap_cmomf.osdi"
+  ],
+  "version_file": ".fetched-version",
+  "search_roots": ["pdks/ihp-open-pdk"]
+}

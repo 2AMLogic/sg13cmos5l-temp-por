@@ -38,8 +38,9 @@ taped out, and nothing has been measured.
 **Not being built yet:**
 
 - **Everything in the circuit.** There is no schematic, no testbench and no
-  layout. The harness in `sim/harness/` is generic code and is not connected to
-  this process yet (issue #2).
+  layout. The simulation harness is connected to the PDK and has one bring-up
+  run of three devices (`sim/smoke-devices/`); that is not a result about a
+  design.
 - **A digital temperature readout.** The first version has analog outputs only.
   `rtl/`, `flow/` and `verification/` are scaffold folders with no design in
   them, and no synthesized logic is planned.

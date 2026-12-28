@@ -2,10 +2,11 @@
 
 GENERIC CORE:
 
-- The classic five-corner MOS process sweep (``tt``, ``ff``, ``ss``, ``fs``,
-  ``sf``) most open PDKs ship a ``.lib`` section for, registered below as the
-  default ``CORNER_SETS["mos"]``. ``CORNER_SETS["tt"]`` is the reduced,
-  single-corner smoke-test set (not a valid evidence matrix on its own).
+- SG13CMOS5L corners over four device families (MOS, resistor, capacitor,
+  PNP): the five MOS corners, corners where only the resistor, capacitor or PNP
+  is extreme, and all-family ``bcs`` / ``wcs``. ``CORNER_SETS["pvt"]`` is the
+  default; ``CORNER_SETS["tt"]`` is the reduced smoke-test set (not a valid
+  evidence matrix on its own).
 - :class:`Corner`, :class:`PvtPoint`, :func:`build_grid`, :func:`supply_points`,
   :func:`resolve_corners` -- the PVT-grid arithmetic itself (a corner ×
   temperature × supply full factorial, in a stable order).
@@ -18,21 +19,8 @@ GENERIC CORE:
   corners actually changes what gets simulated, rather than silently
   simulating typical everywhere no matter what was asked for.
 
-EXTENSION POINT -- corner sections don't generalize across PDKs (a PDK's
-``.lib`` section names for "fast", "slow", or a device family other than MOS
-are PDK-specific), and *which* additional corners matter is block-specific
-(a SAR ADC cares about CDAC capacitor corners; a bandgap cares about
-resistor and BJT corners; plenty of blocks need only the five MOS corners
-as-is). Two ways to extend:
-
-1. Edit the ``sections`` tuple on the built-in :data:`CORNERS` entries if
-   this PDK's model library uses different section names than the
-   ``tt``/``ff``/``ss``/``fs``/``sf`` default (most open PDKs use exactly
-   these names; if not, this is the one edit new to this PDK).
-2. Call :func:`register_corner` (and optionally :func:`register_corner_set`)
-   to add block-specific corners on top -- see
-   ``gf180-sar-adc/sim/harness/corners.py`` for a worked example that adds
-   MiM/MOS-cap-dominated corners for a CDAC-heavy block.
+EXTENSION POINT -- call :func:`register_corner` (and optionally
+:func:`register_corner_set`) to add block-specific corners.
 """
 
 from __future__ import annotations
@@ -48,10 +36,9 @@ DEFAULT_SUPPLY_TOLERANCE: float = 0.10  # +/-10 %
 DEFAULT_NOMINAL_SUPPLY_V: float = 1.2  # sg13_lv core supply (README draft spec)
 
 #: Device families in the order their ``.lib`` sections are included in the
-#: generated deck (see runner.compose_deck). The generic core sweeps only
-#: "mos" by default; a block adds families (and per-corner sections for them)
-#: as it needs them.
-FAMILIES: tuple[str, ...] = ("mos",)
+#: generated deck (see runner.compose_deck). Each is read from its own corner
+#: library (sim/pdk.json ``family_libs``).
+FAMILIES: tuple[str, ...] = ("mos_lv", "res", "cap", "pnp")
 
 
 @dataclass(frozen=True)
@@ -64,25 +51,44 @@ class Corner:
     description: str = ""
 
 
-#: The classic five MOS corners. Section names match FAMILIES = ("mos",);
-#: most open PDKs use exactly these strings as their `.lib` section names --
-#: if this PDK's model library uses different ones, edit the tuples below
-#: rather than the surrounding mechanics.
+def _corner(name: str, description: str, *, mos: str = "tt", res: str = "typ",
+            cap: str = "typ", pnp: str = "typ") -> Corner:
+    # The PNP library's section names carry no prefix.
+    return Corner(name, (f"mos_{mos}", f"res_{res}", f"cap_{cap}", pnp), description)
+
+
 CORNERS: dict[str, Corner] = {
-    "tt": Corner("tt", ("tt",), "typical NMOS / typical PMOS"),
-    "ff": Corner("ff", ("ff",), "fast NMOS / fast PMOS"),
-    "ss": Corner("ss", ("ss",), "slow NMOS / slow PMOS"),
-    "fs": Corner("fs", ("fs",), "fast NMOS / slow PMOS"),
-    "sf": Corner("sf", ("sf",), "slow NMOS / fast PMOS"),
+    corner.name: corner
+    for corner in (
+        _corner("tt", "all typical"),
+        _corner("ff", "fast MOS only", mos="ff"),
+        _corner("ss", "slow MOS only", mos="ss"),
+        _corner("fs", "fast NMOS / slow PMOS only", mos="fs"),
+        _corner("sf", "slow NMOS / fast PMOS only", mos="sf"),
+        _corner("res_bcs", "resistor only, best case", res="bcs"),
+        _corner("res_wcs", "resistor only, worst case", res="wcs"),
+        _corner("cap_bcs", "capacitor only, best case", cap="bcs"),
+        _corner("cap_wcs", "capacitor only, worst case", cap="wcs"),
+        _corner("pnp_bcs", "PNP only, best case", pnp="bcs"),
+        _corner("pnp_wcs", "PNP only, worst case", pnp="wcs"),
+        _corner("bcs", "every family fast / best case", mos="ff", res="bcs", cap="bcs", pnp="bcs"),
+        _corner("wcs", "every family slow / worst case", mos="ss", res="wcs", cap="wcs",
+                pnp="wcs"),
+        # Negative control, in no corner set: a section no library defines. A
+        # run of it must fail (sim/tests/test_smoke.py).
+        _corner("control_bad_section", "CONTROL: nonexistent MOS section", mos="no_such_section"),
+    )
 }
 
 CORNER_SETS: dict[str, tuple[str, ...]] = {
     # Minimum bar for a quick smoke run. Not a valid evidence matrix on its own.
     "tt": ("tt",),
-    # The five classic MOS corners -- the default.
+    # The five classic MOS corners, everything else typical.
     "mos": ("tt", "ff", "ss", "fs", "sf"),
+    # Every corner above except the control. Not a ratified matrix (issue #1).
+    "pvt": tuple(name for name in CORNERS if not name.startswith("control_")),
 }
-DEFAULT_CORNER_SET = "mos"
+DEFAULT_CORNER_SET = "pvt"
 
 
 def register_corner(

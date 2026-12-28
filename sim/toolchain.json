@@ -1,0 +1,12 @@
+{
+  "_comment": [
+    "Toolchain pins checked by sim/harness/toolchain.py before any simulator runs (issue #2).",
+    "pdk_version is the .fetched-version marker scripts/setup-env.sh writes into both PDK trees;",
+    "it must equal sim/pdk.json source.commit. ngspice_min_major 44 is the first ngspice that",
+    "loads the OSDI 0.4 models openvaf-r builds. Download pins of the tools are in",
+    "sim/setup-tools.json."
+  ],
+  "pdk_version": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+  "ngspice_min_major": 44,
+  "python_min": "3.10"
+}

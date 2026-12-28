@@ -15,6 +15,9 @@ sim/*/_selftest/
 flow/build/
 # local klt install, created by the setup script
 .venv/
+# PDK and tools installed by scripts/setup-env.sh
+pdks/
+.cache/
 # this machine's PDK location (sim/pdk.py)
 sim/pdk.local.json
 # >>> loom-managed (do not edit) >>>

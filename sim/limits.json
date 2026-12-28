@@ -1,0 +1,26 @@
+{
+  "_status": [
+    "PROPOSED PLACEHOLDERS -- NOT RATIFIED AND NOT THIS BLOCK'S SPEC VALUES.",
+    "Carried unchanged from 2AMLogic/sg13g2-temp-por@54c68c2 sim/limits.json, where they bound an",
+    "ideal smoke deck. Issue #1 owns this block's bounds. Read by sim/harness/graders.py."
+  ],
+  "levels": {
+    "por_mid_frac": 0.5
+  },
+  "thresholds": {
+    "vpor_rise_min_v": 0.95,
+    "vpor_rise_max_v": 1.05,
+    "vpor_fall_min_v": 0.8,
+    "vpor_fall_max_v": 0.94,
+    "v_hys_min_v": 0.05,
+    "max_sample_gap_s": 1e-4
+  },
+  "temperature": {
+    "min_c": -40,
+    "max_c": 125,
+    "trim_c": 25,
+    "trim_tolerance_c": 5,
+    "max_abs_error_c": 3.0,
+    "max_gap_c": 30
+  }
+}

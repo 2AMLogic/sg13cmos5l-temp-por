@@ -177,6 +177,25 @@ stderr and exits 1. A recorded run still writes its error record first.
   "characterization", "data_provenance": "..."}`; its successful report reads
   `CHARACTERIZED` (status `characterized`), never "all spec checks satisfied".
 
+## SG13CMOS5L wiring in this repo (issue #2)
+
+`sim/pdk.json` reads one corner library per device family (`family_libs`),
+loads the OSDI modules with `pre_osdi` inside `.control` (`osdi`), and treats
+the SG13G2 tree beside the variant as part of the install (`sibling_variant`):
+both `.fetched-version` markers must equal the pin. `corners.FAMILIES` is
+`mos_lv, res, cap, pnp`; see `corners.py` for the corner names.
+
+`pdk.py` is taken from `2AMLogic/sg13g2-temp-por@54c68c2` with those sibling
+additions. `graders.py` and `supply.py` are byte-identical copies from the
+same commit, and `por_checks.py` is that copy plus three fixes reported
+upstream (https://github.com/2AMLogic/sg13g2-temp-por/issues/119): non-finite or out-of-order
+samples are `ERROR`, a trace must cover the whole dip window, and a fault is
+classified on the supply up to its deadline only. Their docstrings still speak
+of SG13G2 and its
+spec sections. Report defects in them on that repository. Their limits
+(`sim/limits.json`, `sim/por-supply/limits.json`) are **proposed, not
+ratified**; no bench applies them to a design yet.
+
 ## Running it
 
 From `sim/`:

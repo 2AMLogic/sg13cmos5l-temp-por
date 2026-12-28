@@ -1,0 +1,18 @@
+* Frozen netlist snapshot for record 20261228-203440-cc69d69
+* sha256     : 138d4a18417d1b749aa4cf93b64051a80e239c4fd678454c42420cef2af48e00
+* This is a verbatim copy taken at record time. Do not edit.
+* Bring-up smoke bench (issue #2): three devices of the pinned PDK, side by
+* side. NOT part of the design; sizes and bias resistors are arbitrary.
+Vdd vdd 0 dc {vdd_val}
+
+* diode-connected pnpMPA (collector and base grounded), biased by an ideal resistor
+Rbq vdd veb 100k
+XQ 0 0 veb pnpMPA
+
+* diode-connected sg13_lv_nmos
+Rbm vdd vgs 100k
+XM vgs vgs 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
+
+* rppd across the supply, its current sensed by Vr
+Vr vdd rtop dc 0
+XR rtop 0 0 rppd w=1u l=20u

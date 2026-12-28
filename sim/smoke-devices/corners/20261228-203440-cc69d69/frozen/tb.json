@@ -1,0 +1,22 @@
+{
+  "name": "smoke-devices",
+  "netlist": "smoke.spice",
+  "description": "pnpMPA, sg13_lv_nmos and rppd at typical, 27 C, 1.2 V",
+  "claim": "Bring-up only: the pinned PDK's models and OSDI modules load and the three devices reach an operating point. Not a specification row. The check bounds are sanity bounds. No reset or temperature limit is applied: sim/limits.json and sim/por-supply/limits.json hold PROPOSED values carried from SG13G2, not ratified values of this block (issue #1 owns those).",
+  "netlist_provenance": "schematic",
+  "nominal_supply_v": 1.2,
+  "supply_tolerance": 0,
+  "temperatures_c": [27],
+  "corners": ["tt"],
+  "analyses": ["op"],
+  "measure": {
+    "veb_v": "v(veb)",
+    "vgs_v": "v(vgs)",
+    "r_rppd_ohm": "v(rtop)/i(vr)"
+  },
+  "checks": {
+    "veb_v": {"min": 0.5, "max": 0.9, "description": "sanity: a forward-biased junction"},
+    "vgs_v": {"min": 0.1, "max": 0.8, "description": "sanity: a conducting diode-connected NMOS"},
+    "r_rppd_ohm": {"min": 2000, "max": 10000, "description": "sanity: 260 ohm/sq times 20 squares, roughly"}
+  }
+}

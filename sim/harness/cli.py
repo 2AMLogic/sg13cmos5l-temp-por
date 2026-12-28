@@ -59,6 +59,7 @@ import tempfile
 from pathlib import Path
 
 from . import HARNESS_VERSION
+from . import klt_request
 from . import toolchain as toolchain_mod
 from .corners import (
     Corner,
@@ -132,6 +133,42 @@ def _select_corners(args: argparse.Namespace, tb) -> list[Corner] | None:
     except CornerSelectionError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return None
+
+
+def _refuse_local_grid(args: argparse.Namespace, n_points: int) -> bool:
+    """Refuse, before anything is launched, to run more than one point on this
+    host unless ``--local-grid`` asked for it."""
+    if n_points <= 1 or args.local_grid:
+        return False
+    corners = f" --corners {args.corners}" if args.corners else ""
+    print(f"error: {n_points} points; only a single point runs locally. Submit the grid "
+          "to the simulation fleet (from sim/):\n"
+          f"  python3 -m harness.cli klt-request {args.experiment}{corners} -o <dir>\n"
+          "  klt sim <dir>/request.json --backend batch --wait-for-capacity 600 -o <dir>/out\n"
+          "Without a fleet, --local-grid runs it here.", file=sys.stderr)
+    return True
+
+
+def cmd_klt_request(args: argparse.Namespace) -> int:
+    """Write the ``klt sim`` request for a testbench's grid; simulate nothing."""
+    try:
+        tb = load(args.experiment)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    corners = _select_corners(args, tb)
+    if corners is None:
+        return 2
+    pdk = _resolve_pdk()
+    if pdk is None:
+        return 1
+    try:
+        path = klt_request.write(tb, pdk, corners, args.outdir)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"wrote {path}")
+    return 0
 
 
 def _allocate_workspace(parent: Path | str, kind: str) -> Path | None:
@@ -274,6 +311,9 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     corners = _select_corners(args, tb)
     if corners is None:
+        return 2
+    supplies = supply_points(tb.nominal_supply_v, tb.supply_tolerance)
+    if _refuse_local_grid(args, len(build_grid(corners, tb.temperatures_c, supplies))):
         return 2
 
     pdk = _resolve_pdk()
@@ -504,6 +544,8 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     sabotaged = sabotage(normal)
     temperatures = tb.temperatures_c
     supplies = supply_points(tb.nominal_supply_v, tb.supply_tolerance)
+    if _refuse_local_grid(args, 2 * len(normal) * len(temperatures) * len(supplies)):
+        return 2
 
     normal_points = build_grid(normal, temperatures, supplies)
     sabotaged_points = build_grid(sabotaged, temperatures, supplies)
@@ -605,6 +647,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "verbatim beside the subset warning; not needed for a "
                             "full-matrix, --no-write or --sabotage run")
     p_run.add_argument("--no-write", action="store_true", help="simulate but write no record")
+    p_run.add_argument("--local-grid", action="store_true",
+                       help="run a multi-point grid on this host (default: refused)")
     p_run.add_argument("--sabotage", action="store_true",
                         help="force every corner to typical (implies --no-write)")
     p_run.add_argument("--allow-toolchain-drift", action="store_true")
@@ -612,6 +656,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_selftest = sub.add_parser("selftest", help="negative-control corner-switching self-test")
     p_selftest.add_argument("experiment")
+    p_selftest.add_argument("--local-grid", action="store_true",
+                            help="run the selftest grids on this host (default: refused)")
     p_selftest.add_argument("--corners", default=None,
                             help="comma-separated corner or corner-set names; overrides the "
                                  "manifest's 'corners' (default: the manifest's selection)")
@@ -623,6 +669,13 @@ def build_parser() -> argparse.ArgumentParser:
                             help="proceed despite toolchain drift (printed as a warning; "
                                  "malformed pins still fail)")
     p_selftest.set_defaults(func=cmd_selftest)
+
+    p_klt = sub.add_parser("klt-request",
+                           help="write the klt sim request for a testbench's PVT grid")
+    p_klt.add_argument("experiment")
+    p_klt.add_argument("--corners", default=None, help="as for 'run'")
+    p_klt.add_argument("-o", "--outdir", required=True)
+    p_klt.set_defaults(func=cmd_klt_request)
 
     return parser
 

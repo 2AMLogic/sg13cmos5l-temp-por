@@ -1,0 +1,21 @@
+name: sim tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-pdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      # No PDK or ngspice here: the smoke test reports itself skipped, with why.
+      - run: python3 -m unittest discover -s sim/tests -v

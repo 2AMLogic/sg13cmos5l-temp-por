@@ -130,8 +130,10 @@ fi
 for m in "${MODELS[@]}"; do
     [[ -f "$PDK/$m" ]] || die "OSDI model not built: $m"
     deck="$(mktemp --suffix=.cir)"
-    printf '* osdi load check\n.control\npre_osdi %s\nquit\n.endc\n.end\n' "$PDK/$m" >"$deck"
-    out="$("$NGSPICE" -b "$deck" 2>&1)" || { rm -f "${deck:?}"; die "ngspice failed on $m: $out"; }
+    # pre_osdi splits its operand on whitespace: load by bare file name from
+    # the module's directory, so the checkout path never reaches ngspice.
+    printf '* osdi load check\n.control\npre_osdi ./%s\nquit\n.endc\n.end\n' "$(basename "$m")" >"$deck"
+    out="$(cd "$(dirname "$PDK/$m")" && "$NGSPICE" -b "$deck" 2>&1)" || { rm -f "${deck:?}"; die "ngspice failed on $m: $out"; }
     rm -f "${deck:?}"
     if grep -qiE "error|only supports OSDI|couldn't|undefined symbol" <<<"$out"; then
         die "ngspice cannot load $m: $out"

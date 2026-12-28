@@ -17,7 +17,8 @@ cd .. && python3 -m unittest discover -s sim/tests
 `pdk.json` pins. It builds the pinned ngspice only when PATH has none at or
 above 44. A PDK install whose two trees are not both at the pin (such as a
 shared store with SG13G2 0.3.0) is refused by the toolchain check. An exported
-`PDK_ROOT` takes precedence over `pdks/`.
+`PDK_ROOT` takes precedence over `pdks/`. The check follows the model links
+from the resolved variant directory, so it judges the files ngspice reads.
 
 Without the PDK the smoke tests are skipped and say why; the other tests need
 neither PDK nor ngspice, and CI runs them.
@@ -40,4 +41,13 @@ applies only its own sanity bounds.
 
 - `pnpMPA` decks sometimes stop with "timestep too small". Report such a point
   as not scored, never as a pass.
-- Run corner grids through `klt sim`, not as many local ngspice jobs.
+- `run` and `selftest` refuse more than one point unless given `--local-grid`
+  (for a machine with no fleet). Submit a grid with:
+
+  ```sh
+  python3 -m harness.cli klt-request smoke-devices --corners pvt -o /tmp/req
+  klt sim /tmp/req/request.json --backend batch --wait-for-capacity 600 -o /tmp/req/out
+  ```
+
+  The report is `klt`'s own; it is not turned into a record here, and the
+  runner reads its own PDK install, which the pin check does not cover.

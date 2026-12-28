@@ -7,6 +7,7 @@ is paired with the good waveform that must ``PASS``.
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
 
 from testutil import SIM_DIR  # noqa: F401  (puts sim/ on sys.path)
@@ -120,6 +121,66 @@ class DipTests(unittest.TestCase):
         got = grade(stim, t, vdd, pin(t, vdd, deglitch=1.0))
         self.assertEqual("FAIL", got["P3"].verdict)
         self.assertIn("missed_assertion", got["P3"].codes)
+
+
+class MalformedTraceTests(unittest.TestCase):
+    """A trace the checks cannot read must never earn a PASS."""
+
+    def setUp(self):
+        self.stim = fault_dip()
+        self.t, self.vdd = sample(self.stim)
+        self.rst = pin(self.t, self.vdd)
+
+    def test_truncated_inside_the_dip_window_is_unresolved(self):
+        rst = pin(self.t, self.vdd, deglitch=1.0)
+        start, end, _ = self.stim.window
+        due = grade(self.stim, self.t, self.vdd, rst)["P3"].measurements["dips"][0]
+        cut = next(i for i, x in enumerate(self.t)
+                   if x > due["overdrive_entry_s"] + 1e-6)
+        self.assertTrue(start < self.t[cut] < end)
+        got = grade(self.stim, self.t[:cut], self.vdd[:cut], rst[:cut])
+        for name in ("P1", "P2", "P3"):
+            self.assertNotEqual("PASS", got[name].verdict, name)
+            self.assertIn("dip_window_not_covered", got[name].codes)
+
+    def test_non_finite_sample_is_an_error(self):
+        k = next(i for i, v in enumerate(self.vdd) if v >= 0.5)
+        for series in range(3):
+            for bad in (float("nan"), float("inf")):
+                data = [list(self.t), list(self.vdd), list(self.rst)]
+                data[series][k] = bad
+                got = grade(self.stim, *data)
+                self.assertEqual(["ERROR"] * 3, [g.verdict for g in got.values()])
+
+    def test_timestamps_must_increase(self):
+        t = list(self.t)
+        t[5] = t[4]
+        got = grade(self.stim, t, self.vdd, self.rst)
+        self.assertEqual(["ERROR"] * 3, [g.verdict for g in got.values()])
+
+
+class DeadlineClassificationTests(unittest.TestCase):
+    def test_rail_collapse_after_the_deadline_does_not_excuse_it(self):
+        """The rail holds >= 0.4 V to the 3 us deadline and drops below it
+        before the next 10 ns sample: still a fault, and reset was late."""
+        t = [i * 10e-9 for i in range(3001)]
+        entry = 10e-6
+        collapse = entry + LIM.assert_deadline_s - 2e-9
+
+        def rail(x):
+            if x < 1e-6:
+                return 1.2 * x / 1e-6
+            return 1.2 if x < entry else 0.57 if x < collapse else 0.38
+
+        vdd = [rail(x) for x in t]
+        rst = [v if 3e-6 <= x < 20e-6 else 0.02 * v for x, v in zip(t, vdd)]
+        self.assertGreater(0.38, LIM.valid_low_max_v)
+        kinds = [d.kind for d in por_checks.classify_dips(t, vdd, 1.2, VFALL, LIM)]
+        self.assertEqual(["fault"], kinds)
+        got = {g.grader: g for g in por_checks.check_supply(
+            t, vdd, rst, vc=1.2, vrise=VRISE, vfall=VFALL,
+            lim=dataclasses.replace(LIM, release_min_s=1e-6))}
+        self.assertIn("late_assertion", got["P3"].codes)
 
 
 class ThresholdAndTemperatureTests(unittest.TestCase):

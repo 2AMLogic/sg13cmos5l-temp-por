@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +13,7 @@ from unittest import mock
 
 from testutil import SIM_DIR
 
-from harness import corners, pdk, runner, testbench, toolchain
+from harness import cli, corners, klt_request, pdk, runner, testbench, toolchain
 
 CONFIG = json.loads((SIM_DIR / "pdk.json").read_text())
 PIN = CONFIG["source"]["commit"]
@@ -50,6 +53,79 @@ class PinTests(unittest.TestCase):
                 self.assertEqual(expected, drifted(found))
                 self.assertEqual(sibling or "unknown",
                                  found.provenance()["trees"][CONFIG["sibling_variant"]])
+
+
+    def test_sibling_is_the_one_the_model_links_reach(self):
+        """The variant is exposed through a directory symlink, beside a pinned
+        sibling; its relative model link resolves beside the physical tree."""
+        variant, sibling = CONFIG["default_variant"], CONFIG["sibling_variant"]
+        rel = next(v for v in CONFIG["family_libs"].values() if "MOSlv" in v)
+        for physical_sibling, expected in ((PIN, []), ("0.3.0", ["pdk"])):
+            with self.subTest(physical_sibling), tempfile.TemporaryDirectory() as tmp:
+                real, exposed = Path(tmp) / "real", Path(tmp) / "exposed"
+                real.mkdir()
+                fake_pdk(real, PIN, physical_sibling)
+                (real / sibling / rel).parent.mkdir(parents=True)
+                (real / sibling / rel).write_text("")
+                link = real / variant / rel
+                link.unlink()
+                link.symlink_to(os.path.relpath(real / sibling / rel, link.parent))
+                (exposed / sibling).mkdir(parents=True)
+                (exposed / sibling / CONFIG["version_file"]).write_text(PIN + "\n")
+                (exposed / variant).symlink_to(real / variant)
+                found = find(exposed)
+                self.assertEqual(expected, drifted(found))
+                self.assertEqual(physical_sibling, found.provenance()["trees"][sibling])
+
+    def test_a_model_link_into_a_third_tree_is_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, other = Path(tmp) / "root", Path(tmp) / "other"
+            root.mkdir()
+            fake_pdk(root, PIN, PIN)
+            rel = next(v for v in CONFIG["family_libs"].values() if "MOSlv" in v)
+            (other / rel).parent.mkdir(parents=True)
+            (other / rel).write_text("")
+            (other / CONFIG["version_file"]).write_text("0.3.0\n")
+            (root / CONFIG["default_variant"] / rel).unlink()
+            (root / CONFIG["default_variant"] / rel).symlink_to(other / rel)
+            self.assertEqual(["pdk"], drifted(find(root)))
+
+
+class GridTests(unittest.TestCase):
+    def test_a_grid_is_refused_before_anything_is_launched(self):
+        for argv in (["run", str(SIM_DIR / "smoke-devices"), "--corners", "pvt", "--no-write"],
+                     ["selftest", str(SIM_DIR / "smoke-devices"), "--corners", "mos"]):
+            with self.subTest(argv[0]), \
+                    mock.patch.object(cli, "run_grid") as grid, \
+                    mock.patch.object(cli, "_resolve_pdk") as resolve, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                if argv[0] == "selftest":
+                    resolve.return_value = None
+                code = cli.main(argv)
+                self.assertNotEqual(0, code)
+                grid.assert_not_called()
+                if argv[0] == "run":
+                    resolve.assert_not_called()
+                    self.assertIn("klt sim", err.getvalue())
+
+    def test_klt_request_carries_every_corner_section_and_module(self):
+        tb = testbench.load(SIM_DIR / "smoke-devices")
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_pdk(Path(tmp), PIN, PIN)
+            selected = corners.resolve_corners(["pvt"])
+            path = klt_request.write(tb, find(Path(tmp)), selected, Path(tmp) / "req")
+            request = json.loads(path.read_text())
+            netlist = (path.parent / request["netlist"]).read_text()
+        process = request["corners"]["process"]
+        self.assertEqual([c.name for c in selected], [p["name"] for p in process])
+        for corner, entry in zip(selected, process):
+            self.assertEqual(list(corner.sections), [s["section"] for s in entry["sections"]])
+            self.assertEqual([CONFIG["family_libs"][f] for f in corners.FAMILIES],
+                             [s["lib"] for s in entry["sections"]])
+        self.assertEqual(len(CONFIG["osdi"]), len(request["options"]["osdi_preload"]))
+        self.assertEqual({"min": 0.5, "max": 0.9}, request["measurements"][0]["limits"])
+        self.assertTrue(netlist.startswith("*"))
+        self.assertIn("XM vgs", netlist)
 
 
 class DeckTests(unittest.TestCase):

@@ -203,13 +203,40 @@ class Pdk:
                 return text.splitlines()[0].strip()
         return "unknown"
 
+    def _linked_roots(self) -> set[Path]:
+        """Trees that physically hold the model libraries and OSDI modules:
+        for each file beside a configured library (the files the corner
+        libraries include) and each module, the directory above its resolved
+        ``libs.tech``-style path."""
+        top = Path(self.model_lib_rel).parts[0]
+        libs = [self.path / self.model_lib_rel,
+                *(self.path / rel for rel in self.family_libs_rel.values())]
+        files = [f for d in {lib.parent for lib in libs} if d.is_dir()
+                 for f in d.iterdir() if f.is_file()]
+        files += [m for m in self.osdi_modules if m.is_file()]
+        roots = set()
+        for file in files:
+            real = file.resolve()
+            above = [p for p in real.parents if p.name == top]
+            roots.add(above[0].parent if above else real.parent)
+        return roots
+
     @property
     def trees(self) -> dict[str, str]:
-        """Revision of this variant tree and of its sibling, if it has one."""
-        trees = {self.variant: self._revision(self.path)}
+        """Revision of this variant tree, of its sibling if it has one, and of
+        any other tree a model file resolves into.
+
+        Trees are located from the *resolved* variant directory, because that
+        is where the OS follows its relative model links from: a marker beside
+        a directory symlink says nothing about the files ngspice reads.
+        """
+        real = self.path.resolve()
+        found = {self.variant: real}
         if self.sibling_variant:
-            trees[self.sibling_variant] = self._revision(self.path.parent / self.sibling_variant)
-        return trees
+            found[self.sibling_variant] = (real.parent / self.sibling_variant).resolve()
+        for root in sorted(self._linked_roots() - set(found.values())):
+            found[str(root)] = root
+        return {name: self._revision(path) for name, path in found.items()}
 
     @property
     def version(self) -> str:

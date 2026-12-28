@@ -26,6 +26,7 @@ bias currents).
 from __future__ import annotations
 
 import json
+import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -135,9 +136,11 @@ def classify_dips(t, vdd, vc: float, vfall: float, lim: PorLimits) -> list[_Dip]
         if t_od is None and since is not None and t[min(j, len(t) - 1)] - since >= lim.assert_deadline_s:
             t_od = since
         # The 4b deadline stands if the rail stays >= 0.4 V until it expires,
-        # whatever it does afterwards.
-        if t_od is not None and min(
-                vdd[i:bisect_right(t, t_od + lim.assert_deadline_s) + 1]
+        # whatever it does afterwards: the interval ends at the deadline, not
+        # at the first sample past it.
+        due = None if t_od is None else t_od + lim.assert_deadline_s
+        if due is not None and min(
+                [*vdd[i:bisect_right(t, due)], interp_at(t, vdd, due)]
         ) >= lim.valid_from_vdd_v - _EPS_V:
             kind = "fault"
         elif vmin < lim.valid_from_vdd_v - _EPS_V:
@@ -162,13 +165,23 @@ def check_supply(t: Sequence[float], vdd: Sequence[float], rst: Sequence[float],
                  window: tuple[float, float, float] | None = None) -> list[Grade]:
     """P1, P2 and P3 of one waveform, from discharged initial conditions.
 
+    A non-finite sample or a timestamp that does not increase is ``ERROR``.
+
     ``window`` is the stimulus's dip window ``(start, end, max step)``; a
-    larger step inside it, or a gap over ``max_sample_gap_s`` anywhere, makes
+    trace that does not reach both of its boundaries, a larger step inside it, or a gap over ``max_sample_gap_s`` anywhere, makes
     every check without a detected failure ``UNRESOLVED``.
     """
     n = len(t)
     if n < 2 or len(vdd) != n or len(rst) != n:
         return [Grade(name, "ERROR", detail="malformed waveform") for name in ("P1", "P2", "P3")]
+    problem = None
+    if not all(math.isfinite(x) for series in (t, vdd, rst) for x in series):
+        problem = "non_finite_sample"
+    elif any(b <= a for a, b in zip(t, t[1:])):
+        problem = "time_not_increasing"
+    if problem:
+        return [Grade(name, "ERROR", [problem], detail="malformed waveform")
+                for name in ("P1", "P2", "P3")]
     codes: dict[str, list[str]] = {"P1": [], "P2": [], "P3": []}
     issues: dict[str, list[str]] = {"P1": [], "P2": [], "P3": []}
 
@@ -185,6 +198,8 @@ def check_supply(t: Sequence[float], vdd: Sequence[float], rst: Sequence[float],
     if max_gap > lim.max_sample_gap_s * (1 + 1e-6):
         unsure("sample_gap_too_large")
     if window is not None:
+        if t[0] > window[0] + _EPS_S or t[-1] < window[1] - _EPS_S:
+            unsure("dip_window_not_covered")
         i, j = bisect_left(t, window[0]), bisect_right(t, window[1])
         if j - i < 2 or any(t[k] - t[k - 1] > window[2] * (1 + 1e-6) for k in range(i + 1, j)):
             unsure("dip_window_under_sampled")

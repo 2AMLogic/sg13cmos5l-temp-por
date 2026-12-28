@@ -61,30 +61,37 @@ result. Where the agents hit friction with the open-source tooling — most ofte
 filed as a public issue against the tool itself, so the fix benefits everyone
 using IHP SG13CMOS5L, not just this repo.
 
-## Target specification (DRAFT — engineering to ratify, see issue #1)
+## Target specification (PROPOSED, not ratified; see issue #1)
 
-| Parameter | Target | Stretch | Source, and what must be re-derived here |
-|---|---|---|---|
-| Supervised supply (`VDD`) | 1.2 V nominal, 0 to 1.32 V stimulus range, `sg13_lv` devices | 1.2 V and 3.3 V rails | [sg13g2-temp-por](https://github.com/2AMLogic/sg13g2-temp-por) row 1. Issue #1 confirms the rail: [sg13cmos5l-bandgap](https://github.com/2AMLogic/sg13cmos5l-bandgap) runs from 3.3 V instead. |
-| Temperature range | −40 to 125 °C | — | Range of the PDK process specification |
-| Rising trip threshold | 0.92–1.06 V over process, temperature and 10 µs to 100 ms ramps | — | sg13g2-temp-por proposed target. **Re-derive:** that block's reference uses an NPN. Here a `pnpMPA` junction needs about 0.83 V at −40 °C, which leaves about 0.09 V at 0.92 V. |
-| Hysteresis | ≥ 50 mV, no chatter | ≥ 80 mV | sg13g2-temp-por proposed target; re-derive with the new reference |
-| Short dip rejected | Bottom ≥ 0.60 V, width ≤ 1 µs | — | sg13g2-temp-por proposed target; re-derive the filter with MoM or MOS capacitors |
-| Reset re-asserted | ≤ 3 µs after `VDD` falls 50 mV below the falling trip | — | sg13g2-temp-por proposed target |
-| Reset output valid down to | 0.4 V | — | sg13g2-temp-por proposed target. That design still misses 3 µs on a step to 0.4 V at 60 of 99 simulated points. |
-| Reset release delay | 1 µs to 1 ms after the rising trip | — | sg13g2-temp-por proposed target |
-| Temperature error, one-point trim at 27 °C | ±3.0 °C, 3σ | ±1.5 °C | sg13g2-temp-por proposed target. The 3σ part needs a `pnpMPA` mismatch figure the PDK does not provide. |
-| Supply current (`tt`, 25 °C, 1.2 V) | OPEN | — | sg13g2-temp-por proposes ≤ 10 µA, and its own design notes add up to about 18 µA. Set from a current budget in issue #1. |
-| Area | ≤ 0.04 mm² | ≤ 0.02 mm² | sg13g2-temp-por proposed target. Re-derive: its MIM capacitors must become MoM or MOS capacitors. |
+**Status: proposed.** The canonical table, with test conditions, loads, corner
+sets and methods, is [spec/target-spec.md](spec/target-spec.md). The reasons and
+evidence gaps are in
+[DR-0001](spec/decision-records/DR-0001-target-spec.md). No row is met or
+ratified.
 
-Every row is a draft. `OPEN` means no number is proposed yet. A value taken from
-a sibling block is a starting point, not a result for this process.
+| ID | Parameter | Unit | Min | Typ | Max | Stretch |
+|---|---|---|---|---|---|---|
+| T1 | Supervised supply `VDD`, operating (stimulus 0 to 1.32 V) | V | 1.08 | 1.20 | 1.32 | 1.2 V and 3.3 V rails |
+| T2 | Temperature range | °C | −40 | n/a | 125 | n/a |
+| T3 | Rising trip threshold `V_rise` | V | 0.92 | n/a | 1.06 | n/a |
+| T4 | Hysteresis `V_rise − V_fall`, no chatter | mV | 50 | n/a | 150 | min 80 |
+| T5 | Width of a dip to 0.60 V that is rejected | µs | 1 | n/a | n/a | n/a |
+| T6 | Reset re-assertion time, `VDD` at or below `V_fall` − 50 mV | µs | n/a | n/a | 3 | n/a |
+| T7 | Lowest `VDD` with a valid asserted `RST_N` | V | n/a | n/a | 0.4 | n/a |
+| T8 | Reset release delay after the rising trip | µs | 1 | n/a | 1000 | n/a |
+| T9 | Temperature error, one-point trim at 27 °C, 3σ | °C | −3.0 | n/a | +3.0 | ±1.5 |
+| T10 | Supply current (`tt`, 25 °C, 1.2 V) | µA | n/a | OPEN | OPEN | n/a |
+| T11 | Area | mm² | n/a | n/a | 0.04 | max 0.02 |
+
+`n/a` means the field is not a bound of that row. `OPEN` means no supported value
+exists yet. A value taken from a sibling block is a starting point, not a result
+for this process.
 
 Issue #1 takes this target spec through review. A separate EE reviewer and a
-separate market reviewer, neither the author of the PR or of the design, read centrally pinned
-instructions and record their reviews against the PR's current head; the
-operator then ratifies, and the `2am/ratification` status turns green. The
-review instructions are not stored in this repo, and a new push to the PR
+separate market reviewer, neither the author of the PR or of the design, read
+centrally pinned instructions and record their reviews against the PR's current
+head; the operator then ratifies, and the `2am/ratification` status turns green.
+The review instructions are not stored in this repo, and a new push to the PR
 starts the reviews over.
 
 ## Repo layout
@@ -96,7 +103,7 @@ layout/        physical verification (DRC/LVS) + its tooling; artifact locations
 measurements/  silicon characterization (empty until tape-out)
 rtl/           scaffold only: no RTL is planned
 sim/           analog testbenches + PVT corner results
-spec/          ratified spec + decision records
+spec/          target spec (proposed) + decision records
 verification/  scaffold only: the benches are in sim/
 ```
 

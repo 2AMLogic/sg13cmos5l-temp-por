@@ -1,3 +1,9 @@
 # spec
 
-Ratified specification and decision records. Empty until issue #1 closes.
+Target specification and decision records. Nothing here is ratified yet
+(issue #1).
+
+| File | Content | Status |
+|---|---|---|
+| [target-spec.md](target-spec.md) | Canonical parameter table, verification conditions and row detail | proposed |
+| [decision-records/DR-0001-target-spec.md](decision-records/DR-0001-target-spec.md) | Rationale, evidence, current budget, choices to revisit | proposed |

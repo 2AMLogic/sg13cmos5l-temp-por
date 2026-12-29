@@ -1,0 +1,6 @@
+doAnalyses: TRAN:  Timestep too small; time = 0.0443309, timestep = 1.25e-19: trouble with node "xdut.ro2"
+
+
+tran simulation(s) aborted
+Warning from checkvalid: vector vdd is not available or has zero length.
+Error during 'write': no writable vector found.

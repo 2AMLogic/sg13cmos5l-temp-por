@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,10 +11,8 @@ from unittest import mock
 
 import testutil
 
-sys.path.insert(0, str(testutil.SIM_DIR / "temp-core"))
-import campaign  # noqa: E402
-import check_port  # noqa: E402
-import record  # noqa: E402
+campaign, check_port, record = testutil.load_bench(
+    "temp-core", "campaign", "check_port", "record")
 
 
 class PortCheck(unittest.TestCase):

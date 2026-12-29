@@ -1,7 +1,11 @@
 # design
 
-Schematics (xschem). Nothing is drawn yet: the PDK has no xschem symbol set
-for these blocks, so the circuits here are SPICE netlists.
+Schematics and netlists. Nothing is drawn in xschem yet: the PDK has no symbol
+set for these blocks, so the circuits here are SPICE netlists.
+
+The [chopping clock](clock_gen.spice) is a pinned SG13G2 netlist port. Its
+[bench and import check](../sim/clock-gen/) document capacitor sizing and startup.
+The [reset-reference campaign](../sim/reset-ref/) compares the two reference candidates.
 
 | File | Content |
 |---|---|

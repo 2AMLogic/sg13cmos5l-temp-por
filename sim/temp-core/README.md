@@ -48,3 +48,9 @@ SG13G2, uses `npn13G2` and does not port.
 
 Against the proposed ±3 °C (T9) the ported core **misses**, at 125 °C and, in
 `fs` at 1.08 V, also at −40 °C. See the summary at the top of the record.
+
+**Do not rely on the Monte Carlo or `pnpMPA` limit sections of
+`records/20261229-072232-567c13c.md`.** Its decks left the bias diode `XBD`
+without mismatch, its worst-corner budget can drop a corner from every point,
+and its mV limits are first-order. No corrected record exists yet: the rerun of
+2026-12-29 was refused by the batch fleet for capacity.

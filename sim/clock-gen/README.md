@@ -77,7 +77,11 @@ fail that completed run. The startup and budget decks hold the rail for 2 ms.
 Every transient starts with a zero-supply operating point. The solver is
 first-order Gear with `cshunt=10 fF`, `rshunt=1 TΩ`, `abstol=1 nA` and
 `itl4=100`. These shunts load the circuit. The maximum integration step
-is 10 ns on the fast ramp and 100 ns on the slow ramp. The transient
+is 10 ns on the fast ramp and 100 ns on the baseline slow ramp.
+`campaign.py slow-retry` repeats the slow ramp with a 50 ns limit, the KLU
+linear solver, `trtol=1` and `chgtol=1e-17 C` to reduce integration error
+when the ring first switches. `--timeout-s` sets the per-deck wall time
+limit independently of simulated time. The transient
 integrates from zero and saves the actual solver time points in the final
 100 µs. Neither the time of the first valid cycle nor recovery after a
 brown-out is measured here.

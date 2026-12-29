@@ -36,6 +36,7 @@ class Point:
     step_s: float = 10e-9
     swap: bool = False
     hold_s: float = 2e-3
+    refined: bool = False
 
     @property
     def stop(self):
@@ -53,9 +54,12 @@ def deck(point, pdk, circuit, load):
                  for f, s in zip(FAMILIES, CORNERS[point.corner].sections)]
     commands = [f"pre_osdi {prefix}{path}" for path in pdk.osdi_rel]
     phases = "p1 p3 p2" if point.swap else "p1 p2 p3"
+    solver = SOLVER
+    if point.refined:
+        solver += " klu trtol=1 chgtol=1e-17"
     return "\n".join([
         "* Loaded SG13CMOS5L chopping clock",
-        *libraries, f".temp {point.temp}", f".options {SOLVER}",
+        *libraries, f".temp {point.temp}", f".options {solver}",
         f"Vdd vdd 0 PWL(0 0 {point.ramp_s:.12g} {point.volts})",
         f"Xdut vdd 0 chop {phases} clock_gen k_c={point.scale}",
         load.rstrip(), circuit.rstrip(),
@@ -75,6 +79,9 @@ def points(group):
     elif group == "startup":
         yield "cold_fast", Point(temp=-40, volts=1.08)
         yield "cold_slow", Point(temp=-40, volts=1.08, ramp_s=0.1, step_s=100e-9)
+    elif group == "slow-retry":
+        yield "cold_slow_refined", Point(temp=-40, volts=1.08, ramp_s=0.1,
+                                         step_s=50e-9, refined=True)
     elif group == "budget":
         yield "budget", Point()
         yield "swapped", Point(swap=True)
@@ -82,7 +89,7 @@ def points(group):
         raise ValueError(f"unknown campaign group {group!r}")
 
 
-def build(group, directory, backend, name=None):
+def build(group, directory, backend, name=None, timeout_s=None):
     selected = dict(points(group))
     if name is not None:
         if name not in selected:
@@ -103,7 +110,7 @@ def build(group, directory, backend, name=None):
         (directory / path).write_text(deck(point, pdk, circuit.decode(), load.decode()))
         timeout = 3300 if point.hold_s == 2e-3 else 600
         entries.append({"id": name, "deck": str(path), "outputs": ["clock.raw"],
-                        "timeout_s": timeout})
+                        "timeout_s": timeout_s or timeout})
         manifest[name] = asdict(point)
     request = {"models": {"pdk": pdk.variant}, "decks": entries}
     if backend == "batch":
@@ -120,14 +127,17 @@ def build(group, directory, backend, name=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=["corners", "startup", "budget"])
+    parser.add_argument("group", choices=["corners", "startup", "slow-retry", "budget"])
     parser.add_argument("directory", type=Path, help="new campaign output directory")
     parser.add_argument("--backend", choices=["batch", "local-parallel"], default="batch")
     parser.add_argument("--point", help="run a single named deck, e.g. cold_slow")
     parser.add_argument("--workers", type=int, default=2, help="workers for a local run")
+    parser.add_argument("--timeout-s", type=int, help="per-deck wall time limit in seconds")
     args = parser.parse_args()
+    if args.timeout_s is not None and args.timeout_s <= 0:
+        parser.error("--timeout-s must be positive")
     out = args.directory.resolve()
-    pdk = build(args.group, out, args.backend, args.point)
+    pdk = build(args.group, out, args.backend, args.point, args.timeout_s)
     cmd = ["klt", "sim", str(out / "request.json"), "--backend", args.backend,
            "-o", str(out / "out"), "--report-out", str(out / "report.json"), "--format", "json"]
     if args.backend == "batch":

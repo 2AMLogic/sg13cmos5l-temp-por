@@ -56,10 +56,44 @@ class ClockPort(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
             self.assertEqual(grade.grade(Point(**row["point"]), grade.read_raw(raw))["status"], "pass")
 
+    def test_matrix_record_replays_a_pass_and_the_ff_hot_failure(self):
+        root = campaign.HERE / "records/20261229-matrix"
+        rows = json.loads((root / "record.json").read_text())["points"]
+        for name, status in (("tt_27c_1p20v_k1p000", "pass"),
+                             ("ff_125c_1p08v_k1p000", "fail")):
+            row = rows[name]
+            raw = gzip.decompress((root / f"{name}.raw.gz").read_bytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
+            self.assertEqual(grade.grade(Point(**row["point"]), grade.read_raw(raw))["status"],
+                             status)
+
     def test_corner_grid(self):
         grid = dict(points("corners"))
         self.assertEqual(len(grid), 189)
         self.assertEqual({p.scale for p in grid.values()}, {0.794, 1., 1.206})
+
+
+class ClockSolverVariants(unittest.TestCase):
+    PDK = SimpleNamespace(variant="v", osdi_rel=[],
+                          family_libs_rel={f: f"{f}.lib" for f in campaign.FAMILIES})
+
+    def test_solver_variants_change_only_the_options_line(self):
+        for name, point in points("slow-long"):
+            self.assertEqual((point.corner, point.temp, point.volts, point.scale, point.ramp_s),
+                             ("tt", -40, 1.08, 1.0, 0.1), name)
+            plain = campaign.deck(Point(**{**campaign.asdict(point), "options": ""}),
+                                  self.PDK, "circuit", "load").splitlines()
+            changed = campaign.deck(point, self.PDK, "circuit", "load").splitlines()
+            differing = [(a, b) for a, b in zip(plain, changed) if a != b]
+            self.assertEqual(len(plain), len(changed))
+            self.assertEqual(differing, [(f".options {campaign.SOLVER}",
+                                          f".options {campaign.SOLVER} {point.options}")])
+
+    def test_each_slow_variant_has_a_matching_fast_ramp(self):
+        slow = [p.options for _, p in points("slow-long")]
+        fast = [p for _, p in points("fast-match")]
+        self.assertEqual([p.options for p in fast], slow)
+        self.assertEqual({p.ramp_s for p in fast}, {10e-6})
 
 
 class ClockGrader(unittest.TestCase):

@@ -20,6 +20,9 @@ phase timing, current, ripple and completed controls. The
 points and states the chop range; 108 of the 189 points have not run.
 The [regrade note](records/20261229-regrade.md) limits what both records show:
 78 of the 80 corner passes were not checked at the ends of the saved window.
+The [corner matrix record](records/20261229-matrix.md) reruns five of the seven
+corners: 126 points pass, **all nine `ff` 125 °C points fail** phase order, and
+`ss` and `fs` are not scored.
 
 ## Capacitor sizing
 
@@ -62,6 +65,10 @@ python3 campaign.py control _build/control
 python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
+
+`slow-long` submits the 100 ms ramp with four sets of solver options to the
+fleet's longer `simlong` job profile, and `fast-match` repeats each set on the
+10 µs ramp. Neither has returned a result yet.
 
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or

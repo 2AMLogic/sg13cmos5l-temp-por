@@ -104,6 +104,10 @@ def units(group: str) -> list[Unit]:
 GROUPS = ("corners", "controls", *(f"mc_{c}" for c in CORNERS))
 
 
+# The diode that sets the mirrors' gate voltage; outside the DUT, but a device on the die.
+BIAS_DIODE = "XBD nbias nbias 0 0 sg13_lv_nmos w=4u l=2u ng=1 m=1"
+
+
 def circuit(text: str, mm: bool, dvbe: float) -> str:
     """The netlist, with mismatch enabled and an inserted dVBE error if asked."""
     out = []
@@ -124,6 +128,7 @@ def circuit(text: str, mm: bool, dvbe: float) -> str:
 
 
 def sources(u: Unit) -> str:
+    """Everything around the DUT; the bias source is ideal, its diode draws mismatch."""
     ramp = RAMP_S * u.vdd / 1.2
     e = f"{EDGE_S:g}"
     pulses = {
@@ -141,7 +146,7 @@ def sources(u: Unit) -> str:
         "* ideal bias into the diode that por_vref provides in SG13G2; no current",
         "* flows without supply headroom",
         f"Bbias vdd nbias I={u.ibias:.6g}*min(1,max(0,(v(vdd)-v(nbias))/{COMPLIANCE_V:g}))",
-        "XBD nbias nbias 0 0 sg13_lv_nmos w=4u l=2u ng=1 m=1",
+        circuit(BIAS_DIODE, u.mm, 0),
         "Xdut vdd 0 ptat ctat chop p1 p2 p3 nbias ptat_ctat_core",
     ]
     return "\n".join(lines)
@@ -160,7 +165,7 @@ def measures(u: Unit) -> list[tuple[str, str, str, float, float]]:
     return out
 
 
-def deck(pdk, u: Unit, attempt: int = 0) -> str:
+def deck(pdk, u: Unit, attempt: int = 0, netlist: str | None = None) -> str:
     """One self-contained deck; model and OSDI paths are the executing host's $PDK_ROOT."""
     def path(p: Path) -> str:
         return f"$PDK_ROOT/{pdk.variant}/{p.relative_to(pdk.path).as_posix()}"
@@ -179,7 +184,7 @@ def deck(pdk, u: Unit, attempt: int = 0) -> str:
     lines.append(f".temp {u.temp}")
     if u.seed is not None:
         lines.append(f".option seed={u.seed}")
-    lines += [f".options {options}", sources(u), circuit(DUT.read_text(), u.mm, u.dvbe),
+    lines += [f".options {options}", sources(u), circuit(DUT.read_text() if netlist is None else netlist, u.mm, u.dvbe),
               ".control", "set num_threads=1", "set numdgt=10", "set measureprec=10"]
     lines += [f"pre_osdi $PDK_ROOT/{pdk.variant}/{r}" for r in pdk.osdi_rel]
     lines += ["save v(ptat) v(ctat) v(nbias) v(xdut.pt) v(xdut.a) v(xdut.b) i(vdd)",

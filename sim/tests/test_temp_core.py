@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import testutil
 
@@ -48,6 +52,15 @@ class Campaign(unittest.TestCase):
         self.assertEqual(campaign.circuit(text, True, 0).count("mm_ok=1"), len(devices))
         self.assertNotIn("mm_ok", campaign.circuit(text, False, 0))
 
+    def test_mismatch_reaches_the_bias_diode_in_the_assembled_deck(self):
+        unit = campaign.units("mc_tt")[0]
+        lines = campaign.deck(FakePdk(), unit).splitlines()
+        devices = [ln for ln in lines
+                   if ln.startswith("X") and (" sg13_lv_" in ln or " rppd " in ln)]
+        self.assertTrue(any(ln.startswith("XBD ") for ln in devices))
+        self.assertEqual([ln for ln in devices if "mm_ok=1" not in ln], [])
+        self.assertNotIn("mm_ok", campaign.deck(FakePdk(), campaign.units("corners")[0]))
+
     def test_inserted_dvbe_is_in_series_with_q2(self):
         out = campaign.circuit(campaign.DUT.read_text(), False, 1e-3)
         self.assertIn("XQ2 vss vss e2x pnpMPA", out)
@@ -64,6 +77,80 @@ class Campaign(unittest.TestCase):
     def test_unit_ids_are_unique(self):
         ids = [u.uid for g in campaign.GROUPS for u in campaign.units(g)]
         self.assertEqual(len(ids), len(set(ids)))
+
+
+class FakePdk:
+    """Enough of a PDK to compose a deck."""
+    variant = "fake"
+    path = Path("/fake")
+    osdi_rel: list = []
+
+    def family_lib(self, family):
+        return self.path / f"{family}.lib"
+
+
+class Record(unittest.TestCase):
+    def collect_with_one_corner_report(self, netlist):
+        """One finished unit, built from the committed DUT; collected against ``netlist``."""
+        unit = campaign.units("corners")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            group = Path(tmp) / "corners"
+            (group / "decks").mkdir(parents=True)
+            text = campaign.deck(FakePdk(), unit)
+            (group / "decks" / f"{unit.uid}.spice").write_text(text)
+            pin = json.loads((testutil.SIM_DIR / "pdk.json").read_text())["source"]["commit"]
+            report = {"environment": {"remote": {"worker_environment": {
+                          "pdk": {"stamp_text": f"store:{pin}"}}}},
+                      "units": [{"id": unit.uid, "exit_code": 1, "timed_out": False,
+                                 "deck_sha256": hashlib.sha256(text.encode()).hexdigest()}]}
+            (group / "report.json").write_text(json.dumps(report))
+            with mock.patch.object(campaign, "BUILD", Path(tmp)), \
+                    mock.patch.object(campaign, "find_pdk", FakePdk):
+                return record.collect(netlist)
+
+    def test_results_are_bound_to_the_circuit_that_ran(self):
+        netlist = campaign.DUT.read_text()
+        points, _ = self.collect_with_one_corner_report(netlist)
+        self.assertIn(campaign.units("corners")[0].uid, points)
+        with self.assertRaises(SystemExit):
+            self.collect_with_one_corner_report(netlist.replace("l=210u", "l=420u"))
+
+    def points(self, keep):
+        values = {"ptat": 0.6, "pt": 0.6, "ab": 0.0, "idd": 4e-6,
+                  "ptat_x2": 0.6, "ptat_mid": 0.6, "ptat_pp": 0.0}
+        return {u.uid: ({"status": "ok", "values": values} if keep(u)
+                        else {"status": "not run", "values": {}})
+                for g in campaign.GROUPS for u in campaign.units(g)}
+
+    def test_partial_corner_evidence_is_still_written(self):
+        hole = "\n".join(record.corner_section(
+            self.points(lambda u: (u.temp, u.vdd) != (125, 1.08))))
+        self.assertIn("125 °C, 1.08 V: not scored.", hole)
+        empty = "\n".join(record.corner_section(self.points(lambda u: False)))
+        self.assertIn("Worst: not scored.", empty)
+
+    def test_worst_corner_is_chosen_point_by_point(self):
+        stats = {(cn, t, v): (30, 0.1, 0.1) for cn in campaign.CORNERS
+                 for t, v in campaign.MC_POINTS}
+        stats["fs", -40, 1.08] = (30, 2.0, 0.1)
+        stats["fs", 27, 1.32] = (0, None, None)
+        rows = record.limit_section(stats, self.points(lambda u: True))
+        cold = next(r for r in rows if r.startswith("| -40 | 1.08 |"))
+        self.assertIn("| 9 | 2.30 | fs |", cold)
+
+    def test_dvbe_limit_holds_for_both_signs(self):
+        def error(d0, d, temp):
+            t = temp + 273.15
+            return (d - d0 * t / record.T0) / (record.SLOPE + d0 / record.T0)
+
+        for temp in (-40, 125):
+            const, uncorr = (x * 1e-3 for x in record.dvbe_limit_mv(2.0, temp))
+            self.assertAlmostEqual(
+                max(abs(error(s * const, s * const, temp)) for s in (-1, 1)), 2.0)
+            self.assertAlmostEqual(
+                max(abs(error(a * uncorr, b * uncorr, temp))
+                    for a in (-1, 1) for b in (-1, 1)), 2.0)
+        self.assertIsNone(record.dvbe_limit_mv(2.0, 27)[0])
 
 
 if __name__ == "__main__":

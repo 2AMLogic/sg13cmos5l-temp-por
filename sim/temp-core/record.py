@@ -24,14 +24,22 @@ BOUND_K = 3.0                  # spec T9, proposed
 T0 = 300.15
 # nf (1.015) * k/q * ln 8: dVBE per kelvin of the 1:8 pair.
 SLOPE = 1.015 * 1.380649e-23 / 1.602176634e-19 * math.log(8)
+SUPERSEDED = "20261229-072232-567c13c"
 ALIVE_PTAT_V = 0.1             # below this the core did not start
 MIM_AREA_UM2 = 3 * 58.0**2 + 50.0**2
 MOM_DENSITY = 1.287e-15        # F/um2, cap_cmomf.va Metal1..Metal4
 MEAS_RE = re.compile(r"^m_(\w+)\s*=\s*([-+]?\d\.\d+[eE][-+]?\d+)", re.M)
 
 
-def collect() -> tuple[dict, dict]:
-    """``uid -> point`` over every report present; a later attempt replaces only a failure."""
+def collect(netlist: str | None = None) -> tuple[dict, dict]:
+    """``uid -> point`` over every report present; a later attempt replaces only a failure.
+
+    Every contributing deck must be the one the current inputs (``netlist``, this
+    bench, the solver settings) generate, so a record cannot publish old results
+    under a changed circuit.
+    """
+    netlist = c.DUT.read_text() if netlist is None else netlist
+    pdk = c.find_pdk()
     pin = json.loads((c.HERE.parent / "pdk.json").read_text())["source"]["commit"]
     points, jobs = {}, {}
     names = [(g, 0) for g in c.GROUPS]
@@ -60,6 +68,9 @@ def collect() -> tuple[dict, dict]:
             sha = hashlib.sha256(deck).hexdigest()
             if unit.get("deck_sha256") not in (None, sha):
                 raise SystemExit(f"{name}/{uid}: the deck on disk is not the deck that ran")
+            if deck != c.deck(pdk, _unit(uid), attempt, netlist).encode():
+                raise SystemExit(f"{name}/{uid}: the deck that ran is not what the current "
+                                 "circuit and bench generate; rebuild and resubmit")
             values = {}
             stream = directory / "out" / uid / "stdout.bin"
             if unit["exit_code"] != 0 or unit["timed_out"]:
@@ -144,14 +155,16 @@ def corner_section(points: dict) -> list[str]:
                        + f" | {grade(row)} |")
     scored = {k: e for k, e in errs.items() if e is not None}
     over = [k for k, e in scored.items() if abs(e) > BOUND_K]
-    worst = max(scored, key=lambda k: abs(scored[k]))
+    worst = max(scored, key=lambda k: abs(scored[k]), default=None)
     out += ["", f"- Scored: {len(scored)} of {len(errs)}. Outside ±{BOUND_K:g} K: {len(over)}.",
+            "- Worst: not scored." if worst is None else
             f"- Worst: {scored[worst]:+.2f} K at `{worst[0]}`, {worst[1]} °C, {worst[2]:.2f} V."]
     for t in (125, -40):
         for v in c.SUPPLIES:
             es = [e for (cn, tt, vv), e in scored.items() if tt == t and vv == v]
-            out.append(f"- {t} °C, {v:.2f} V: {min(es):+.2f} to {max(es):+.2f} K "
-                       f"over {len(es)} corners.")
+            out.append(f"- {t} °C, {v:.2f} V: "
+                       + (f"{min(es):+.2f} to {max(es):+.2f} K over {len(es)} corners."
+                          if es else "not scored."))
 
     out += ["", "### Where the error is", "",
             "The same trim applied to the internal node `pt`, ahead of the PTAT output "
@@ -170,11 +183,14 @@ def corner_section(points: dict) -> list[str]:
                        f"{1e3 * x['ab']:+.2f} | {1e6 * x['idd']:.2f} |")
     trims = [value(points, uid_at("corners", cn, *c.TRIM)) for cn in c.CORNERS]
     trims = [x for x in trims if x is not None]
-    out += ["", f"- Untrimmed PTAT at 27 °C, 1.20 V: {min(trims):.4f} to {max(trims):.4f} V "
+    out += ["", "- Untrimmed PTAT at 27 °C, 1.20 V: not scored." if not trims else
+            f"- Untrimmed PTAT at 27 °C, 1.20 V: {min(trims):.4f} to {max(trims):.4f} V "
             f"over the corners, {1e3 * min(trims) / T0:.3f} to {1e3 * max(trims) / T0:.3f} "
             "mV/K."]
     ok = [p["values"] for u, p in points.items()
           if _unit(u).group == "corners" and p["status"] == "ok"]
+    if not ok:
+        return out + ["- Averaging check and start-up count: not scored."]
     drift = max(abs(x["ptat_x2"] / x["ptat"] - 1) * T0 for x in ok)
     settle = max(abs(x["ptat_mid"] / x["ptat"] - 1) * T0 for x in ok)
     out += [f"- Averaging check: doubling the window from {c.AVG_SEQS} to "
@@ -215,11 +231,11 @@ def mc_section(stats: dict) -> list[str]:
     out = ["## Monte Carlo, MOS and resistor mismatch", "",
            "**`pnpMPA` mismatch is not included**: the PDK has no model for it. MoM "
            f"capacitors have none either. N = {c.MC_DRAWS} dies per process corner "
-           "(the screen depth of spec §2.6, not the N ≥ 300 full depth), each trimmed "
+           "(the screen depth of spec §2.6; its N ≥ 300 full depth was run at no point), each trimmed "
            "once at its own 27 °C, 1.20 V, where E is zero by definition. Die k uses seed "
            f"{c.MC_SEED0} + k at every temperature and supply.", "",
            "N below that is a die whose unit, or trim unit, stopped in ngspice (mostly the "
-           "`pnpMPA` \"timestep too small\" abort) and was not retried, or a corner not run "
+           "`pnpMPA` \"timestep too small\" abort) at every solver setting tried, or a corner not run "
            "(N = 0: the batch fleet refused it for capacity, or there was no time to submit "
            "it). If stopping correlates with a die's mismatch, mean and σ are biased.", "",
            "`mean ± 3σ` of E in kelvin. A point is `within` only if both limits are inside "
@@ -245,6 +261,21 @@ def per_mv(temp: int) -> tuple[float, float]:
     return (T0 - t) / (SLOPE * T0) * 1e-3, (1 + t / T0) / SLOPE * 1e-3
 
 
+def dvbe_limit_mv(left: float, temp: int) -> tuple[float | None, float]:
+    """Largest |dVBE error| in mV that keeps |E| within ``left`` K: (constant, uncorrelated).
+
+    Exact for either sign: the trim gives E = (d(T) - d(27) T/T0) / (s + d(27)/T0),
+    and the adverse sign shrinks the denominator. ``None``: a constant error cancels
+    at the trim temperature.
+    """
+    t = temp + 273.15
+
+    def limit(k: float) -> float:
+        return 1e3 * left * SLOPE * T0 / (k + left)
+
+    return (None if abs(T0 - t) < 1e-9 else limit(abs(T0 - t))), limit(T0 + t)
+
+
 def limit_section(stats: dict, points: dict) -> list[str]:
     out = ["## Limit on the unmodelled `pnpMPA` mismatch", "",
            "An error δ(T) on the pair's ΔVBE, through the same trim, gives "
@@ -255,9 +286,13 @@ def limit_section(stats: dict, points: dict) -> list[str]:
            "- δ constant over temperature leaves `δ · (300.15 K − T) / (s · 300.15 K)`;",
            "- δ uncorrelated between T and the trim temperature is bounded by "
            "`|δ| · (1 + T / 300.15 K) / s`.", "",
+            "Those three are first order in δ(27 °C), which also moves the trim gain: exactly, "
+            "the denominator is `s + δ(27 °C) / 300.15 K`. The mV limits below use the exact "
+            "form with the adverse sign, `left · s · 300.15 K / (k + left)`, where k is "
+            "`|300.15 K − T|` (constant) or `300.15 K + T` (uncorrelated).", "",
            "The PDK gives no basis for which of these `pnpMPA` follows. Sensitivities "
            "checked by inserting 1 mV in series with Q2's emitter (`tt`, 1.20 V):", "",
-           "| °C | hand, constant δ (K/mV) | simulated (K/mV) | simulated, δ ∝ T (K/mV) |",
+           "| °C | hand, constant δ, first order (K/mV) | simulated (K/mV) | simulated, δ ∝ T (K/mV) |",
            "|---|---|---|---|"]
     trim0 = value(points, uid_at("corners", "tt", *c.TRIM))
     assert c.DVBE_PROBE_V == 1e-3          # the table is per millivolt
@@ -273,32 +308,30 @@ def limit_section(stats: dict, points: dict) -> list[str]:
         out.append(f"| {t} | {per_mv(t)[0]:+.2f} | {fmt(sim['_dvbeconst', t])} | "
                    f"{fmt(sim['_dvbeptat', t])} |")
     out += ["", "What is left of ±3 K after the simulated terms is "
-            "`3 − max over the Monte Carlo corners of (|mean| + 3σ)`. The last two columns are the "
-            "3σ ΔVBE error that would use it up.", "",
-            "| °C | VDD (V) | used (K) | worst corner | left (K) | limit, constant δ (mV) | "
-            "limit, uncorrelated δ (mV) |", "|---" * 7 + "|"]
+            "`3 − max over the Monte Carlo corners of (|mean| + 3σ)`, taken at each point over "
+            "the corners that have a spread there. The last two columns are the "
+            "3σ ΔVBE error that would use it up.", ""]
+    points_used = [(t, v) for t, v in c.MC_POINTS if (t, v) != c.TRIM]
+    used_at = {(t, v): {cn: extreme(stats[cn, t, v]) for cn in c.CORNERS
+                        if stats[cn, t, v][2] is not None} for t, v in points_used}
+    if any(len(u) < len(c.CORNERS) for u in used_at.values()):
+        out += ["**Some process corners have no Monte Carlo spread at some points** (see the "
+                "corners column). `used` is the largest over those present, so each limit on "
+                "such a row is an upper bound on what is left.", ""]
+    out += ["| °C | VDD (V) | corners | used (K) | worst corner | left (K) | "
+            "limit, constant δ (mV) | limit, uncorrelated δ (mV) |", "|---" * 8 + "|"]
     lefts = {}
-    covered = [cn for cn in c.CORNERS
-               if all(stats[cn, t, v][2] is not None for t, v in c.MC_POINTS if (t, v) != c.TRIM)]
-    if len(covered) < len(c.CORNERS):
-        out[-2:-2] = [f"**Only {len(covered)} of {len(c.CORNERS)} process corners have Monte "
-                      f"Carlo results ({', '.join(covered) or 'none'}).** `used` is the largest "
-                      "over those, so each limit below is an upper bound on what is left.", ""]
-    for t, v in c.MC_POINTS:
-        if (t, v) == c.TRIM:
-            continue
-        used = {cn: extreme(stats[cn, t, v]) for cn in covered}
+    for (t, v), used in used_at.items():
         if not used:
-            out.append(f"| {t} | {v:.2f} | not scored | | | | |")
+            out.append(f"| {t} | {v:.2f} | 0 | not scored | | | | |")
             lefts[t, v] = None
             continue
         worst = max(used, key=used.get)
         left = lefts[t, v] = BOUND_K - used[worst]
-        const, uncorr = per_mv(t)
-        lim = [("none" if left <= 0 else "not bounded here" if abs(s) < 1e-9
-                else f"{left / abs(s):.2f}") for s in (const, uncorr)]
-        out.append(f"| {t} | {v:.2f} | {used[worst]:.2f} | {worst} | {left:+.2f} | "
-                   f"{lim[0]} | {lim[1]} |")
+        lim = ["none", "none"] if left <= 0 else [
+            "not bounded here" if x is None else f"{x:.2f}" for x in dvbe_limit_mv(left, t)]
+        out.append(f"| {t} | {v:.2f} | {len(used)} | {used[worst]:.2f} | {worst} | "
+                   f"{left:+.2f} | {lim[0]} | {lim[1]} |")
     spent = [k for k, x in lefts.items() if x is not None and x <= 0]
     if spent:
         out += ["", f"**Nothing is left** for `pnpMPA` mismatch at {len(spent)} of "
@@ -308,9 +341,9 @@ def limit_section(stats: dict, points: dict) -> list[str]:
                 "other rows show what a point would allow once those misses are fixed only "
                 "as far as this design's present errors there."]
     elif all(x is not None for x in lefts.values()):
-        k = min(lefts, key=lambda k: lefts[k] / per_mv(k[0])[1])
+        k = min(lefts, key=lambda k: dvbe_limit_mv(lefts[k], k[0])[1])
         out += ["", f"Over all points the tightest uncorrelated limit is "
-                f"{lefts[k] / per_mv(k[0])[1]:.2f} mV ({k[0]} °C, {k[1]:.2f} V)."]
+                f"{dvbe_limit_mv(lefts[k], k[0])[1]:.2f} mV ({k[0]} °C, {k[1]:.2f} V)."]
     out += ["", "A layout or silicon figure for `pnpMPA` ΔVBE spread is still needed; the "
             "full 3σ claim stays conditional on it (spec T9)."]
     return out
@@ -353,10 +386,10 @@ def control_section(points: dict) -> list[str]:
     return out
 
 
-def capacitor_section() -> list[str]:
+def capacitor_section(netlist: str) -> list[str]:
     sides = [(ln.split()[0], float(re.search(r" w=(\S+)", ln).group(1)) * 1e6,
               float(re.search(r" l=(\S+)", ln).group(1)) * 1e6)
-             for ln in c.DUT.read_text().splitlines() if " cap_cmomf " in ln]
+             for ln in netlist.splitlines() if " cap_cmomf " in ln]
     out = ["## Capacitors", "",
            "| Instance | side (µm) | area (µm²) | nominal C (pF) |", "|---|---|---|---|"]
     out += [f"| {n} | {w:.2f} | {w * l:.0f} | {MOM_DENSITY * w * l * 1e12:.3f} |"
@@ -405,13 +438,13 @@ def summary_section(points: dict, stats: dict) -> list[str]:
 
 
 def write_record() -> int:
-    points, jobs = collect()
+    netlist = c.DUT.read_text()
+    points, jobs = collect(netlist)
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=c.ROOT,
                          capture_output=True, text=True, check=True).stdout.strip()
     now = datetime.datetime.now(datetime.timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{sha}"
     manifest = json.loads((c.ROOT / "design" / "ptat_ctat_core.port.json").read_text())
-    netlist = c.DUT.read_text()
     digest = hashlib.sha256(netlist.encode()).hexdigest()
     pdk = json.loads((c.HERE.parent / "pdk.json").read_text())["source"]["commit"]
     bad = {u: p["status"] for u, p in points.items() if p["status"] != "ok"}
@@ -419,6 +452,10 @@ def write_record() -> int:
     md = [f"# Temperature-core campaign {rid}", "",
           "Issue #5. Graded against the **draft / proposed** row T9 of "
           "`spec/target-spec.md`; nothing is ratified and no bound is changed here.", "",
+          f"Supersedes `{SUPERSEDED}`, which stays as written. Its Monte Carlo decks left "
+          "the bias diode `XBD` without `mm_ok=1`, so the mirrors' gate voltage was nominal "
+          "on every die; its worst-corner budget also dropped a corner from every point when "
+          "one point lacked a spread, and its ΔVBE limits were first-order estimates.", "",
           "## Provenance", "",
           f"- Circuit: `design/ptat_ctat_core.spice`, SHA-256 `{digest}`, ported from "
           f"`{manifest['source']['repository']}@{manifest['source']['commit']}` "
@@ -452,7 +489,7 @@ def write_record() -> int:
            + "; ".join(f"{i}: `{o}`, step ≤ {s}" for i, (o, s) in enumerate(c.SOLVERS)) + ".",
            ""]
     for section in (summary_section(points, stats), corner_section(points), mc_section(stats), limit_section(stats, points),
-                    capacitor_section(), control_section(points)):
+                    capacitor_section(netlist), control_section(points)):
         md += section + [""]
     md += ["## Points not scored", ""]
     md += [f"- `{u}`: {s}" for u, s in bad.items()] or ["None."]

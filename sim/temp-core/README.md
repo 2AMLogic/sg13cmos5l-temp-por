@@ -19,7 +19,8 @@ Two things to know about `cap_cmomf` at the pinned PDK:
   `mmin=1 mmax=4` and the decks load `cornerCAP.lib` first.
 - `mm_ok` is 0 by default on `sg13_lv` and `rppd`: a `*_mismatch` section alone
   draws nothing. The Monte Carlo decks set `mm_ok=1` on every instance, and the
-  record's controls show the spread with mismatch on and off.
+  record's controls show the spread with mismatch on and off. That includes the
+  bias diode `XBD` outside the DUT; the bias current source stays ideal.
 
 ## Run
 
@@ -27,13 +28,15 @@ Two things to know about `cap_cmomf` at the pinned PDK:
 scripts/setup-env.sh && source .cache/env.sh && cd sim
 python3 temp-core/check_port.py
 python3 temp-core/campaign.py submit corners controls $(printf 'mc_%s ' tt ss ff sf fs res_bcs res_wcs pnp_bcs pnp_wcs)
-python3 temp-core/campaign.py retry      # units without a result, next solver setting
+python3 temp-core/campaign.py retry      # corners and controls without a result, next solver setting
+python3 temp-core/campaign.py retry mc   # the same for the Monte Carlo units
 python3 temp-core/record.py
 ```
 
 `campaign.py` composes one deck per unit (a transient from a discharged supply),
 so this is not a `harness` `testbench/` experiment. `records/` and
-`netlist-snapshots/` are append-only.
+`netlist-snapshots/` are append-only. `record.py` refuses a report whose decks are
+not what the current circuit and bench generate.
 
 ## What the bench replaces
 

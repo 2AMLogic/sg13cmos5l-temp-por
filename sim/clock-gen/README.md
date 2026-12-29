@@ -66,9 +66,17 @@ python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
 
-`slow-long` submits the 100 ms ramp with four sets of solver options to the
-fleet's longer `simlong` job profile, and `fast-match` repeats each set, with the
-same maximum step, on the 10 µs ramp. Neither has returned a result yet.
+Batch submission for `slow-long` is blocked. The fleet's `simlong` image
+lacks the pinned `ihp-sg13cmos5l` PDK. To retry the four 100 ms solver
+variants on a local host with the pinned toolchain, run the following from
+`sim/clock-gen`. Each deck has a 7000 s timeout. Use the corresponding
+`fast-match` point for the 10 µs control with the same options and maximum
+step. Both groups still lack results.
+
+```sh
+python3 campaign.py slow-long _build/slow-long --backend local-parallel
+python3 campaign.py fast-match _build/fast-match --backend local-parallel
+```
 
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or
@@ -113,7 +121,9 @@ brown-out is measured here.
   rises per chop period, and one ordered one-hot handover per chop rise.
   Every fully observed handover enters the gap statistics; one cut by the end
   of the window does not. A handover inside the window needs an observed chop
-  rise unless that rise can lie outside the window. Two phases high at any saved point is a failure. It
+  rise unless that rise can lie outside the window. The grader bounds phase
+  delays using the samples bracketing each interior chop and phase crossing.
+  Two phases high at any saved point is a failure. It
   requires observations of all three handovers.
 - The signed handover gap is incoming rise minus outgoing fall at VDD/2.
   Positive values are dead time. `worst_overlap_ns` uses linear interpolation.

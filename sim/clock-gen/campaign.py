@@ -108,6 +108,9 @@ def points(group):
 
 
 def build(group, directory, backend, name=None, timeout_s=None):
+    if group == "slow-long" and backend == "batch":
+        raise SystemExit("slow-long batch blocked: simlong lacks ihp-sg13cmos5l. "
+                         "Use --backend local-parallel with the pinned PDK.")
     selected = dict(points(group))
     if name is not None:
         if name not in selected:
@@ -140,10 +143,6 @@ def build(group, directory, backend, name=None, timeout_s=None):
         request["batch"] = {"job_timeout_s": 3500, "max_units_per_job": 27,
                             "max_concurrent_jobs": 2}
         request["options"] = {"max_workers": 8}
-        if group == "slow-long":
-            # A 100 ms ramp outlasts the default job ceiling. The variants share one
-            # job: each unit that completes keeps its result if another runs out.
-            request["batch"] = {"image_profile": "simlong", "job_timeout_s": 7200}
     (directory / "request.json").write_text(json.dumps(request, indent=2) + "\n")
     (directory / "points.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (directory / "toolchain.json").write_text(json.dumps(

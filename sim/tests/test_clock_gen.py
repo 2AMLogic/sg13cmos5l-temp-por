@@ -89,6 +89,15 @@ class ClockSolverVariants(unittest.TestCase):
             self.assertEqual(differing, [(f".options {campaign.SOLVER}",
                                           f".options {campaign.SOLVER} {point.options}")])
 
+    def test_slow_long_batch_is_blocked_before_submission(self):
+        with TemporaryDirectory() as d, mock.patch.object(campaign.subprocess, "run") as run:
+            out = Path(d) / "retry"
+            with mock.patch("sys.argv", ["campaign.py", "slow-long", str(out)]):
+                with self.assertRaisesRegex(SystemExit, "simlong.*ihp-sg13cmos5l"):
+                    campaign.main()
+            run.assert_not_called()
+            self.assertFalse(out.exists())
+
     def test_each_slow_variant_has_a_matching_fast_ramp(self):
         slow = [(p.options, p.step_s) for _, p in points("slow-long")]
         fast = [p for _, p in points("fast-match")]
@@ -230,6 +239,21 @@ class ClockGrader(unittest.TestCase):
             got = grade.grade(window, y)
             self.assertEqual((got["status"], got.get("reason")),
                              ("fail", "phase handover without an observed chop edge"), got)
+
+    def test_missing_outer_chop_pulses_with_coarse_step_limits(self):
+        # Keep the actual 10 ns samples. Both outer rises are 55 ns from a boundary.
+        whole = {name: values[494:9506] for name, values in self.y.items()}
+        t = whole["time"]
+        for step in (100e-9, 1e-6):
+            window = SimpleNamespace(start=t[0], stop=t[-1], step_s=step, volts=self.point.volts)
+            self.assertEqual(grade.grade(window, whole)["status"], "pass")
+            for pulse in (6, 9006):
+                with self.subTest(step=step, pulse=pulse):
+                    chop = list(whole["v(chop)"])
+                    chop[pulse:pulse+250] = [0.0] * len(chop[pulse:pulse+250])
+                    got = grade.grade(window, {**whole, "v(chop)": chop})
+                    self.assertEqual((got["status"], got.get("reason")),
+                                     ("fail", "phase handover without an observed chop edge"), got)
 
     def test_handover_driven_from_before_the_window_passes(self):
         # Shift the phases 40 samples late, then start the window between the

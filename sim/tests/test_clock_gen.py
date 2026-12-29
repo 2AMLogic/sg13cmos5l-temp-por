@@ -72,6 +72,14 @@ class ClockGrader(unittest.TestCase):
         self.assertEqual(result["status"], "fail")
         self.assertAlmostEqual(result["worst_overlap_ns"], 100)
 
+    def test_unresolved_handover_is_not_a_pass(self):
+        for n, name in enumerate(grade.PHASES):
+            self.y[name] = [self.point.volts * (k//500 % 3 == n)
+                            for k in range(len(self.y["time"]))]
+        result = grade.grade(self.point, self.y)
+        self.assertEqual(result["nonoverlap"], "unresolved")
+        self.assertEqual(result["status"], "not scored")
+
     def test_abort_cannot_satisfy_negative_control(self):
         with TemporaryDirectory() as d:
             err = Path(d) / "stderr"

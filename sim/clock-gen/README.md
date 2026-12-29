@@ -58,7 +58,9 @@ python3 record.py _build/corners records/my-corner-run.json
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or
 an ineffective negative control. A reversed rotation is the expected outcome
-for the swapped deck.
+for the swapped deck. For a saved waveform, `grade.py RECORD POINT WAVEFORM.raw.gz`
+checks the recorded digest and regrades the signal. Its exit code is 1 for a
+wrong-phase waveform, including the deliberate control.
 
 The `corners` campaign has 189 points. The five MOS corners and the two
 resistor-only corners in `harness/corners.py` cross −40/27/125 °C,
@@ -91,7 +93,7 @@ brown-out is measured here.
   `min_bracket_gap_ns` uses the earliest possible incoming crossing minus
   the latest possible outgoing crossing between adjacent samples. A
   nonnegative lower bound resolves the order at every observed handover.
-  Overlapping time brackets can leave non-overlap unresolved.
+  A handover with ambiguous time brackets leaves the timing grade unscored.
 - The positive total supply current is `-i(Vdd)`. The loaded generator's
   contribution to #1 is `-i(Vdd)-i(Vld)`, excluding the separately sensed
   load-rail current. The mean uses the trapezoidal integral over whole p1

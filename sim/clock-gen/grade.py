@@ -12,8 +12,8 @@ VECTORS = ("time", "v(vdd)", "v(xdut.osc)", "v(chop)", "v(p1)", "v(p2)", "v(p3)"
 PHASES = ("v(p1)", "v(p2)", "v(p3)")
 
 
-def read_raw(path):
-    head, marker, data = path.read_bytes().partition(b"\nBinary:\n")
+def read_raw(raw_bytes):
+    head, marker, data = raw_bytes.partition(b"\nBinary:\n")
     fields = dict(line.split(":", 1) for line in head.decode().splitlines() if ":" in line)
     if not marker or fields.get("Flags", "").strip() != "real":
         raise ValueError("expected real binary ngspice waveform")
@@ -140,4 +140,33 @@ def grade(point, y):
                   nonoverlap="resolved" if min(clearance) >= 0 else "unresolved")
     if min(upper) < 0:
         result.update(status="fail", nonoverlap="overlap", reason="overlapping phases at VDD/2")
+    elif min(clearance) < 0:
+        result.update(status="not scored", reason="unresolved phase handover at VDD/2")
     return result
+
+
+if __name__ == "__main__":
+    # Replay a completed archived waveform without the PDK or simulator.
+    import argparse
+    import gzip
+    import hashlib
+    import json
+    from pathlib import Path
+    from campaign import Point
+
+    parser = argparse.ArgumentParser(description="Regrade one archived clock waveform")
+    parser.add_argument("record", type=Path)
+    parser.add_argument("point")
+    parser.add_argument("waveform", type=Path, help="ngspice binary raw file or raw.gz")
+    args = parser.parse_args()
+    row = json.loads(args.record.read_text())["points"][args.point]
+    if row["status"] == "not scored":
+        parser.exit(2, f"not scored: {row['reason']}\n")
+    data = args.waveform.read_bytes()
+    if args.waveform.suffix == ".gz":
+        data = gzip.decompress(data)
+    if hashlib.sha256(data).hexdigest() != row["raw_sha256"]:
+        parser.exit(2, "waveform does not match the record\n")
+    verdict = grade(Point(**row["point"]), read_raw(data))
+    print(json.dumps(verdict, indent=2, allow_nan=False))
+    raise SystemExit({"pass": 0, "fail": 1, "not scored": 2}[verdict["status"]])

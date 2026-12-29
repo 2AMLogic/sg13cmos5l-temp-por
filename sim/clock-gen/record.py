@@ -29,7 +29,7 @@ def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out):
                 return unscored(line.strip()[:300])
     if exit_code != 0:
         return unscored(f"simulator exit {exit_code}")
-    return grade(point, read_raw(raw))
+    return grade(point, read_raw(raw.read_bytes()))
 
 
 def collect(directory):

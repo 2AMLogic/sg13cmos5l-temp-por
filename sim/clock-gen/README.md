@@ -67,8 +67,8 @@ python3 record.py _build/corners records/my-corner-run.json
 ```
 
 `slow-long` submits the 100 ms ramp with four sets of solver options to the
-fleet's longer `simlong` job profile, and `fast-match` repeats each set on the
-10 µs ramp. Neither has returned a result yet.
+fleet's longer `simlong` job profile, and `fast-match` repeats each set, with the
+same maximum step, on the 10 µs ramp. Neither has returned a result yet.
 
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or
@@ -96,7 +96,8 @@ comparison of frequency, handover timing and sampled current ripple.
 Every transient starts with a zero-supply operating point. The solver is
 first-order Gear with `cshunt=10 fF`, `rshunt=1 TΩ`, `abstol=1 nA` and
 `itl4=100`. These shunts load the circuit. The maximum integration step
-is 10 ns on the fast ramp and 100 ns on the baseline slow ramp.
+is 10 ns on the fast ramp and 100 ns on the baseline slow ramp;
+`fast-match` instead takes the step of the slow variant it matches.
 `campaign.py slow-retry` repeats the slow ramp with a 50 ns limit, the KLU
 linear solver, `trtol=1` and `chgtol=1e-17 C` to reduce integration error
 when the ring first switches. `--timeout-s` sets the per-deck wall time

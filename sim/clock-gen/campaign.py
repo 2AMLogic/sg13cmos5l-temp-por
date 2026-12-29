@@ -86,16 +86,15 @@ def points(group):
         yield "cold_slow_refined", Point(temp=-40, volts=1.08, ramp_s=0.1,
                                          step_s=50e-9, refined=True)
     elif group in ("slow-long", "fast-match"):
-        # One set of solver changes per name, on both supply ramps.
+        # One maximum step and solver change per name, on both supply ramps.
         for label, step_s, options in (
                 ("klu", 100e-9, "klu"),
                 ("klu_chg", 100e-9, "klu chgtol=1e-17"),
                 ("klu_chg_1us", 1e-6, "klu chgtol=1e-17"),
                 ("klu_tr1", 100e-9, "klu trtol=1 chgtol=1e-17")):
             ramp_s = 0.1 if group == "slow-long" else 10e-6
-            step = step_s if group == "slow-long" else 10e-9
             yield f"{group.replace('-', '_')}_{label}", Point(
-                temp=-40, volts=1.08, ramp_s=ramp_s, step_s=step, hold_s=250e-6,
+                temp=-40, volts=1.08, ramp_s=ramp_s, step_s=step_s, hold_s=250e-6,
                 options=options)
     elif group == "budget":
         yield "budget", Point()

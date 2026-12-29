@@ -90,10 +90,15 @@ class ClockSolverVariants(unittest.TestCase):
                                           f".options {campaign.SOLVER} {point.options}")])
 
     def test_each_slow_variant_has_a_matching_fast_ramp(self):
-        slow = [p.options for _, p in points("slow-long")]
+        slow = [(p.options, p.step_s) for _, p in points("slow-long")]
         fast = [p for _, p in points("fast-match")]
-        self.assertEqual([p.options for p in fast], slow)
+        self.assertEqual([(p.options, p.step_s) for p in fast], slow)
         self.assertEqual({p.ramp_s for p in fast}, {10e-6})
+
+    def test_each_group_submits_distinct_decks(self):
+        for group in ("slow-long", "fast-match"):
+            decks = [campaign.deck(p, self.PDK, "circuit", "load") for _, p in points(group)]
+            self.assertEqual((len(decks), len(set(decks))), (4, 4), group)
 
 
 class ClockGrader(unittest.TestCase):

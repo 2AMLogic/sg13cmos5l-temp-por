@@ -14,6 +14,9 @@ load transistor in the pinned `sim/clock-gen/testbench/clock_gen_fast10us.spice`
 It loads chop and its complement with eight sets of switch gates, each
 phase with three sets, and includes all four complement inverters.
 
+The [loaded-clock record](records/20261229-loaded.md) gives measured frequencies,
+phase timing, current, ripple and completed controls.
+
 ## Capacitor sizing
 
 The Metal1–Metal4 `cap_cmomf` is a two-terminal fringe MoM. Its low-frequency
@@ -51,6 +54,7 @@ cd sim/clock-gen
 python3 check_import.py
 python3 campaign.py startup _build/startup
 python3 campaign.py budget _build/budget
+python3 campaign.py control _build/control
 python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
@@ -69,10 +73,13 @@ the library selection even though the DUT contains no resistor instance.
 Each point ramps for 10 µs and holds for 250 µs. The `startup` bench uses
 literal 10 µs and 100 ms ramps to 1.08 V at −40 °C, tt, nominal C as
 requested in #6. The macro spec's constant-rate ramps to that rail would
-take 9 µs and 90 ms. `budget` runs at tt, 25 °C and 1.20 V and includes
-a second deck with p2 and p3 interchanged at the DUT interface. The two
-loads are identical. The measured rotation must reverse and the grader must
-fail that completed run. The startup and budget decks hold the rail for 2 ms.
+take 9 µs and 90 ms. The startup and budget decks hold the rail for 2 ms.
+`budget` measures branch current at tt, 25 °C and 1.20 V. At that same
+operating point, `control` runs a matched pair with a 250 µs hold. One deck
+interchanges p2 and p3 at the DUT interface. Both loads have the same devices.
+The measured rotation must reverse and the grader must fail that completed run.
+`resolution` repeats the nominal 250 µs hold at a 5 ns maximum step for
+comparison of frequency, handover timing and sampled current ripple.
 
 Every transient starts with a zero-supply operating point. The solver is
 first-order Gear with `cshunt=10 fF`, `rshunt=1 TΩ`, `abstol=1 nA` and
@@ -104,7 +111,7 @@ brown-out is measured here.
   rotations, comparing one and two rotations and doubling until the means
   agree to 1% or the saved window runs out. Ripple is the sampled maximum
   minus minimum over the entire saved window for each current. The rail is
-  ideal; a reset-path disturbance requires the joined circuit.
+  ideal. Measuring a reset-path disturbance requires the joined circuit.
 - Timeouts, solver aborts, truncated windows and missing waveforms are
   **not scored**. A functional failure requires a completed transient.
   A batch record also requires a worker PDK stamp matching the repository pin.

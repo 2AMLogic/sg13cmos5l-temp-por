@@ -1,5 +1,7 @@
 """The clock port and waveform grader must fail closed without an installed PDK."""
+import gzip
 import hashlib
+import json
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import sys
@@ -24,6 +26,18 @@ class ClockPort(unittest.TestCase):
                      port.replace("XRC2 ro3", "XRC2 ro4"), port[:-1]]:
             with self.assertRaises(ValueError):
                 check_import.original(edit)
+
+    def test_recorded_normal_and_swapped_traces(self):
+        folder = HERE / "records/20261229-loaded"
+        rows = json.loads((folder / "record.json").read_text())["points"]
+        for name in ("nominal", "swapped"):
+            row = rows[name]
+            raw = gzip.decompress((folder / f"{name}.raw.gz").read_bytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
+            verdict = grade.grade(Point(**row["point"]), grade.read_raw(raw))
+            self.assertEqual(verdict["status"], "pass" if name == "nominal" else "fail")
+            if name == "swapped":
+                self.assertIn("wrong phase order", verdict["reason"])
 
     def test_corner_grid(self):
         grid = dict(points("corners"))

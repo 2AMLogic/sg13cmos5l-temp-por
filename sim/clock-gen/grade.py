@@ -69,9 +69,11 @@ def currents(t, y, p1_rises):
         half = p1_rises[-1 - rotations]
         a = mean_current(t, generator, half, hi)
         b = mean_current(t, generator, lo, hi)
-        converged = abs(a - b) <= 0.01 * abs(b)
+        a_total = mean_current(t, total, half, hi)
+        b_total = mean_current(t, total, lo, hi)
+        converged = abs(a - b) <= 0.01 * abs(b) and abs(a_total - b_total) <= 0.01 * abs(b_total)
         result.update(rotations=2 * rotations, generator_mean_uA=b * 1e6,
-                      supply_mean_uA=mean_current(t, total, lo, hi) * 1e6,
+                      supply_mean_uA=b_total * 1e6,
                       converged_1pct=converged)
         if converged:
             break

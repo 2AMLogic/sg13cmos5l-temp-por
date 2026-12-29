@@ -84,7 +84,11 @@ def points(group):
                                          step_s=50e-9, refined=True)
     elif group == "budget":
         yield "budget", Point()
-        yield "swapped", Point(swap=True)
+    elif group == "control":
+        yield "nominal", Point(hold_s=250e-6)
+        yield "swapped", Point(hold_s=250e-6, swap=True)
+    elif group == "resolution":
+        yield "nominal_half", Point(hold_s=250e-6, step_s=5e-9)
     else:
         raise ValueError(f"unknown campaign group {group!r}")
 
@@ -127,7 +131,7 @@ def build(group, directory, backend, name=None, timeout_s=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=["corners", "startup", "slow-retry", "budget"])
+    parser.add_argument("group", choices=["corners", "startup", "slow-retry", "budget", "control", "resolution"])
     parser.add_argument("directory", type=Path, help="new campaign output directory")
     parser.add_argument("--backend", choices=["batch", "local-parallel"], default="batch")
     parser.add_argument("--point", help="run a single named deck, e.g. cold_slow")

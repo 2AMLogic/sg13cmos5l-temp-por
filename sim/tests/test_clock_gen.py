@@ -5,16 +5,17 @@ import json
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from pathlib import Path
-import sys
 import unittest
 from unittest import mock
 
-HERE = Path(__file__).resolve().parents[1] / "clock-gen"
-sys.path.insert(0, str(HERE))
-import check_import
-import grade
-from campaign import CIRCUIT, LOAD, Point, points
-from record import collect, exit_status, grade_run, not_run, worker_stamps
+import testutil
+
+HERE = testutil.SIM_DIR / "clock-gen"
+campaign, check_import, grade, record = testutil.load_bench(
+    "clock-gen", "campaign", "check_import", "grade", "record")
+CIRCUIT, LOAD, Point, points = campaign.CIRCUIT, campaign.LOAD, campaign.Point, campaign.points
+collect, exit_status, grade_run = record.collect, record.exit_status, record.grade_run
+not_run, worker_stamps = record.not_run, record.worker_stamps
 
 
 class ClockPort(unittest.TestCase):
@@ -306,7 +307,7 @@ class Collector(unittest.TestCase):
                 report.write_bytes(b"replaced")
                 return {"status": "pass"}
 
-            with mock.patch("record.grade", replace_both):
+            with mock.patch.object(record, "grade", replace_both):
                 got = collect(d)
             self.assertEqual(got["points"]["nominal"]["raw_sha256"],
                              hashlib.sha256(graded).hexdigest())

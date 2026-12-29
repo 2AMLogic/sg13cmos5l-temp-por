@@ -82,7 +82,12 @@ def points(group):
         raise ValueError(f"unknown campaign group {group!r}")
 
 
-def build(group, directory, backend):
+def build(group, directory, backend, name=None):
+    selected = dict(points(group))
+    if name is not None:
+        if name not in selected:
+            raise ValueError(f"unknown {group} point {name!r}")
+        selected = {name: selected[name]}
     circuit, load = CIRCUIT.read_bytes(), LOAD.read_bytes()
     original(circuit.decode())
     pdk = find_pdk(SIM)
@@ -93,7 +98,7 @@ def build(group, directory, backend):
     directory.mkdir(parents=True)   # a new campaign owns its decks and outputs
     (directory / "decks").mkdir()
     entries, manifest = [], {}
-    for name, point in points(group):
+    for name, point in selected.items():
         path = Path("decks") / f"{name}.spice"
         (directory / path).write_text(deck(point, pdk, circuit.decode(), load.decode()))
         timeout = 3300 if point.hold_s == 2e-3 else 600
@@ -118,10 +123,11 @@ def main():
     parser.add_argument("group", choices=["corners", "startup", "budget"])
     parser.add_argument("directory", type=Path, help="new campaign output directory")
     parser.add_argument("--backend", choices=["batch", "local-parallel"], default="batch")
+    parser.add_argument("--point", help="run a single named deck, e.g. cold_slow")
     parser.add_argument("--workers", type=int, default=2, help="workers for a local run")
     args = parser.parse_args()
     out = args.directory.resolve()
-    pdk = build(args.group, out, args.backend)
+    pdk = build(args.group, out, args.backend, args.point)
     cmd = ["klt", "sim", str(out / "request.json"), "--backend", args.backend,
            "-o", str(out / "out"), "--report-out", str(out / "report.json"), "--format", "json"]
     if args.backend == "batch":

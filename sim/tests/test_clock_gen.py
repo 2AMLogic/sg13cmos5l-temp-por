@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE))
 import check_import
 import grade
 from campaign import CIRCUIT, LOAD, Point, points
-from record import grade_run
+from record import exit_status, grade_run
 
 
 class ClockPort(unittest.TestCase):
@@ -79,6 +79,13 @@ class ClockGrader(unittest.TestCase):
             got = grade_run(self.point, Path(d) / "clock.raw", Path(d) / "stdout",
                             err, exit_code=0, timed_out=False)
             self.assertEqual(got["status"], "not scored")
+
+    def test_negative_control_gate(self):
+        row = {"point": {"swap": True}, "status": "fail", "reason": "wrong phase order p1 -> p3"}
+        self.assertEqual(exit_status([row]), 0)
+        self.assertEqual(exit_status([{**row, "status": "not scored"}]), 2)
+        self.assertEqual(exit_status([{**row, "status": "pass"}]), 1)
+        self.assertEqual(exit_status([{**row, "reason": "supply did not hold its rail"}]), 1)
 
     def test_incomplete_and_nonfinite_are_unscored(self):
         for y in [{n: v[:-1] for n, v in self.y.items()},

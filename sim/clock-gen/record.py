@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 
 from campaign import Point, SIM
@@ -75,6 +76,19 @@ def collect(directory):
     return {"environment": env, "report_sha256": digest(directory / "report.json"), "points": result}
 
 
+def exit_status(rows):
+    """0 when all normal decks pass and swapped decks demonstrate a reversed rotation."""
+    if any(row["status"] == "not scored" for row in rows):
+        return 2
+    for row in rows:
+        if row["point"]["swap"]:
+            if row["status"] != "fail" or not row.get("reason", "").startswith("wrong phase order"):
+                return 1
+        elif row["status"] != "pass":
+            return 1
+    return 0
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("campaign", type=Path)
@@ -84,3 +98,4 @@ if __name__ == "__main__":
     with args.record.open("x") as stream:
         json.dump(record, stream, indent=2, allow_nan=False)
         stream.write("\n")
+    sys.exit(exit_status(record["points"].values()))

@@ -55,6 +55,11 @@ python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
 
+Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
+The collector exits 2 for unscored units and 1 for electrical failures or
+an ineffective negative control. A reversed rotation is the expected outcome
+for the swapped deck.
+
 The `corners` campaign has 189 points. The five MOS corners and the two
 resistor-only corners in `harness/corners.py` cross −40/27/125 °C,
 1.08/1.20/1.32 V and all three capacitor scales. Resistor corners exercise

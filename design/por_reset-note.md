@@ -96,6 +96,42 @@ step to 0.4 V with a 12 V/s return), the two cold starts paused at 0.4 V, and
 the no-pull-up bench. The `nocap` control removes both capacitors and the
 switch and must fail the dip test from a released start.
 
-See the records for the results. Each point is within, outside or unscored
-against a proposed bound, and a miss (the 0.4 V step in particular, which
-missed at 60 of 99 points on SG13G2) is recorded, not moved.
+## Result: record `20261229-045104-a2fad36`
+
+[`sim/reset-path/records/20261229-045104-a2fad36.md`](../sim/reset-path/records/20261229-045104-a2fad36.md):
+125 of 132 units on the klt batch fleet (worker PDK stamp at the pin), all
+**against proposed rows**. The 12 V/s return from 0.4 V ran at the ordinary
+step, so T8 on that one edge is unscored; seven `nocap` controls
+(`res_wcs` at 125 °C, `bcs` and `wcs` at all three temperatures) were still
+queued when the record was written.
+
+| Proposed row, k_C = 1.000 (81 points) | Within | Outside | Unscored |
+|---|---:|---:|---:|
+| T3 rising trip, three ways; T4 sweep and hysteresis; T7 cold starts, no pull-up | 81 each | 0 | 0 |
+| T5, 1 µs dip to 0.60 V rejected | 81 | 0 | 0 |
+| T6, 3 µs fault at 0.60 V | 81 | 0 | 0 |
+| T6, 3 µs fault at falling trip − 50 mV | 76 | 0 | 5 |
+| T6 / T7, step to 0.4 V: valid low within 3 µs and held | 32 | 49 | 0 |
+| T8, fast returns from both faults; 10 µs paused startup | 0 | 81 each | 0 |
+| T8, 12 V/s startup; 12 V/s recovery from 0.4 V | 0 | 0 | 81 each |
+
+- The path behaves as it did on SG13G2, which is expected: the MOS and
+  resistor libraries are the same files. `V_rise` is 0.9896 V at every point
+  (an ideal reference against a resistor divider), hysteresis 62 to 89 mV,
+  released current 4.6 to 13.5 µA.
+- **The 0.4 V step misses at 49 of 81 points**, as it did on SG13G2 (60 of
+  99 there): every `ss`, `fs` and `wcs` point at −40 °C takes 29 to 37 µs,
+  and `tt`, `res_wcs` and `wcs` miss at most temperatures. Recorded, not
+  moved. The circuit defect is the sibling's to fix.
+- **The capacitor scale moves every point it touches** (24 of 24). At
+  `k_C` = 0.794 the filter is faster and T5 fails at `res_bcs`, −40 °C,
+  1.20 V: the pin asserts falsely in the 1 µs dip (margin −0.60 V), the
+  same fast-corner failure sg13g2-temp-por#83 traced. At `k_C` = 1.206 the
+  filter is slower and the 0.60 V fault at `res_wcs`, 125 °C asserts at
+  2.991 µs against the 3 µs deadline, 9 ns of margin; the step is within at
+  2 of 12 points against 9 of 12 at 0.794. A run at `cap_bcs` / `cap_wcs`
+  alone would have shown none of this.
+- **The control fails as required**: 20 of 20 verified `nocap` units started
+  released (margin +0.60 V at the fall) and asserted in the dip (−0.60 V).
+- T8's fast returns release early everywhere and the 10 µs paused startup
+  releases before 1 µs everywhere, again as on SG13G2.

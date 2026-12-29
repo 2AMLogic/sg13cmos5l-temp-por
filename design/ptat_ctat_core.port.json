@@ -1,0 +1,31 @@
+{
+ "source": {
+  "repository": "2AMLogic/sg13g2-temp-por",
+  "commit": "54c68c2dbed70464f5e2ceb7e510a4cddd760edf",
+  "path": "design/ptat_ctat_core.spice",
+  "copy": "sim/temp-core/source/ptat_ctat_core.spice",
+  "sha256": "7f1d04b84efd94c52ee6d70dbb9239d9fd4e8b32cd864074e9e6096585d1ee5a"
+ },
+ "differences": [
+  {
+   "source": "XCF pt vss cap_cmim w=50e-6 l=50e-6 m=1",
+   "port": "XCF pt vss cap_cmomf w=54.04e-6 l=54.04e-6 mmin=1 mmax=4 m=1",
+   "why": "SG13CMOS5L has no MIM; MoM Metal1-Metal4 (cap_cmomf) of the same nominal capacitance: PTAT filter capacitor, 3.758 pF"
+  },
+  {
+   "source": "XCC vdd vg cap_cmim w=58e-6 l=58e-6 m=1",
+   "port": "XCC vdd vg cap_cmomf w=62.67e-6 l=62.67e-6 mmin=1 mmax=4 m=1",
+   "why": "SG13CMOS5L has no MIM; MoM Metal1-Metal4 (cap_cmomf) of the same nominal capacitance: core loop compensation, 5.055 pF"
+  },
+  {
+   "source": "XBCM bz ptat cap_cmim w=58e-6 l=58e-6 m=1",
+   "port": "XBCM bz ptat cap_cmomf w=62.67e-6 l=62.67e-6 mmin=1 mmax=4 m=1",
+   "why": "SG13CMOS5L has no MIM; MoM Metal1-Metal4 (cap_cmomf) of the same nominal capacitance: PTAT buffer Miller capacitor, 5.055 pF"
+  },
+  {
+   "source": "XCCM cz ctat cap_cmim w=58e-6 l=58e-6 m=1",
+   "port": "XCCM cz ctat cap_cmomf w=62.67e-6 l=62.67e-6 mmin=1 mmax=4 m=1",
+   "why": "SG13CMOS5L has no MIM; MoM Metal1-Metal4 (cap_cmomf) of the same nominal capacitance: CTAT buffer Miller capacitor, 5.055 pF"
+  }
+ ]
+}

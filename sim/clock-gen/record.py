@@ -29,12 +29,18 @@ def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out, expected_sha2
                 return unscored(line.strip()[:300])
     if exit_code != 0:
         return unscored(f"simulator exit {exit_code}")
-    data = raw.read_bytes()   # hash and grade the same bytes
+    data = raw.read_bytes()   # hash, grade and record the same bytes
+    sha = hashlib.sha256(data).hexdigest()
     if not expected_sha256:
-        return unscored("no completion digest for the waveform")
-    if hashlib.sha256(data).hexdigest() != expected_sha256:
-        return unscored("waveform digest differs from the simulator output")
-    return grade(point, read_raw(data))
+        verdict = unscored("no completion digest for the waveform")
+    elif sha != expected_sha256:
+        verdict = unscored("waveform digest differs from the simulator output")
+    else:
+        try:
+            verdict = grade(point, read_raw(data))
+        except (ValueError, KeyError) as e:
+            verdict = unscored(str(e))
+    return {**verdict, "raw_sha256": sha}
 
 
 def completion_digest(artifacts, name, unit, deck_hash):
@@ -92,17 +98,32 @@ def not_run(unit):
 
 
 def collect(directory):
-    report = json.loads((directory / "report.json").read_text())
+    report_bytes = (directory / "report.json").read_bytes()   # parse and hash once
+    report = json.loads(report_bytes)
+    report_sha256 = hashlib.sha256(report_bytes).hexdigest()
     env = json.loads((directory / "toolchain.json").read_text())
+    points = json.loads((directory / "points.json").read_text())
+    # A refused single job writes an error envelope instead of a unit report.
+    if "units" not in report and isinstance(report.get("error"), dict):
+        error = report["error"]
+        reason = f"deck did not run: {error.get('code') or error.get('message')}"
+        rows = {name: {"point": fields,
+                       "deck_sha256": digest(directory / "decks" / f"{name}.spice"),
+                       **unscored(reason)}
+                for name, fields in points.items()}
+        return {"environment": env, "report_sha256": report_sha256, "points": rows}
     units = {unit["id"]: unit for unit in report["units"]}
     pin = json.loads((SIM / "pdk.json").read_text())["source"]["commit"]
-    batch = env["backend"] == "batch"
+    # A kept campaign can be rerun elsewhere: the report says what executed.
+    executed = report.get("backend")
+    mismatch = executed != env["backend"]
+    batch = executed == "batch"
     stamps = worker_stamps(report) if batch else {}
-    if not batch and env["submitter_pdk"] != pin:
+    if not mismatch and not batch and env["submitter_pdk"] != pin:
         raise ValueError("local PDK differs from pinned commit")
     env["klt"] = report["environment"].get("klt_version")
     result = {}
-    for name, fields in json.loads((directory / "points.json").read_text()).items():
+    for name, fields in points.items():
         unit = units.get(name)
         artifacts = directory / "out" / name
         deck_hash = digest(directory / "decks" / f"{name}.spice")
@@ -111,6 +132,9 @@ def collect(directory):
             verdict = unscored("missing unit")
         elif not_run(unit):
             verdict = unscored(not_run(unit))
+        elif mismatch:
+            verdict = unscored(f"report backend {executed} differs from campaign "
+                               f"backend {env['backend']}")
         elif unit.get("deck_sha256") != deck_hash:
             verdict = unscored("executed deck does not match request")
         elif batch and stamps.get(name) != f"store:{pin}":
@@ -127,14 +151,13 @@ def collect(directory):
                                     timed_out=unit["timed_out"],
                                     expected_sha256=completion_digest(artifacts, name, unit,
                                                                       deck_hash))
-                if raw.is_file():
-                    row["raw_sha256"] = digest(raw)
                 if unit["status"] != "pass" and verdict["status"] != "not scored":
+                    row["raw_sha256"] = verdict["raw_sha256"]
                     verdict = unscored(f"KLT unit status {unit['status']}")
             except (OSError, ValueError, KeyError) as e:
                 verdict = unscored(str(e))
         result[name] = {**row, **verdict}
-    return {"environment": env, "report_sha256": digest(directory / "report.json"), "points": result}
+    return {"environment": env, "report_sha256": report_sha256, "points": result}
 
 
 def exit_status(rows):

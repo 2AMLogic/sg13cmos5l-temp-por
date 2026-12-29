@@ -134,6 +134,14 @@ def handovers(point, t, y, chop, edges):
                              key=lambda item: item[0].t)
         fall = [(e, n) for e, n in transitions if not e.rising]
         rise = [(e, n) for e, n in transitions if e.rising]
+        # No chop rise was observed for an extrapolated clock, so its handover is
+        # legitimate only if the driving edge can lie outside the saved window.
+        if k in (0, len(clocks) - 1):
+            for e, _ in transitions:
+                offsets = rise_offsets if e.rising else fall_offsets
+                if not (e.t - max(offsets) - slack < t[0] if k == 0
+                        else e.t - min(offsets) + slack > t[-1]):
+                    return None, "phase handover without an observed chop edge"
         if k in interior:
             outgoing = [n for n in PHASES if at(t, y[n], left) >= level]
             incoming = [n for n in PHASES if at(t, y[n], right) >= level]
@@ -149,8 +157,7 @@ def handovers(point, t, y, chop, edges):
                 elif rise:
                     cut = rise[0][0].t - max(gaps) - slack < t[0]
                 else:
-                    cut = (k in (0, len(clocks) - 1)
-                           or clk + min(fall_offsets + rise_offsets) - slack < t[0]
+                    cut = (clk + min(fall_offsets + rise_offsets) - slack < t[0]
                            or clk + max(fall_offsets + rise_offsets) + slack > t[-1])
                 if not cut:
                     return None, "missing handover at window end"

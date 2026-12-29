@@ -104,7 +104,8 @@ brown-out is measured here.
   The grader checks for sustained edges, 20–80% swings, exactly two oscillator
   rises per chop period, and one ordered one-hot handover per chop rise.
   Every fully observed handover enters the gap statistics; one cut by the end
-  of the window does not. Two phases high at any saved point is a failure. It
+  of the window does not. A handover inside the window needs an observed chop
+  rise unless that rise can lie outside the window. Two phases high at any saved point is a failure. It
   requires observations of all three handovers.
 - The signed handover gap is incoming rise minus outgoing fall at VDD/2.
   Positive values are dead time. `worst_overlap_ns` uses linear interpolation.
@@ -123,5 +124,6 @@ brown-out is measured here.
   **not scored**. A functional failure requires a completed transient.
   So does a waveform without a matching digest in its `unit.json`.
   A batch unit also requires its own job's worker PDK stamp to match the
-  repository pin. A unit skipped by `klt sim --resume` is not scored unless the
+  repository pin. The report's backend must match the campaign's, and a refused
+  job leaves every deck unscored with the reason. A unit skipped by `klt sim --resume` is not scored unless the
   report keeps the shard that ran it; rerun it in a new directory instead.

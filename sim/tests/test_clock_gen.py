@@ -3,9 +3,11 @@ import gzip
 import hashlib
 import json
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1] / "clock-gen"
 sys.path.insert(0, str(HERE))
@@ -176,6 +178,30 @@ class ClockGrader(unittest.TestCase):
             self.y[name][9498:] = [0.0] * (len(self.y["time"]) - 9498)
         self.assertEqual(grade.grade(self.point, self.y)["status"], "fail")
 
+    def test_handover_without_its_chop_pulse_fails(self):
+        # Trim the window so that losing an outer pulse is not a stopped clock.
+        window = SimpleNamespace(start=self.y["time"][300], stop=self.y["time"][9700],
+                                 step_s=10e-9, volts=self.point.volts)
+        whole = {name: values[300:9701] for name, values in self.y.items()}
+        self.assertEqual(grade.grade(window, whole)["status"], "pass")
+        for pulse in (200, 9200):   # first and last chop rise; phases still hand over
+            y = {**whole, "v(chop)": list(whole["v(chop)"])}
+            y["v(chop)"][pulse:pulse+250] = [0.0] * len(y["v(chop)"][pulse:pulse+250])
+            got = grade.grade(window, y)
+            self.assertEqual((got["status"], got.get("reason")),
+                             ("fail", "phase handover without an observed chop edge"), got)
+
+    def test_handover_driven_from_before_the_window_passes(self):
+        # Shift the phases 40 samples late, then start the window between the
+        # first chop rise and the handover that it drives.
+        for name in grade.PHASES:
+            self.y[name] = [self.y[name][0]]*40 + self.y[name][:-40]
+        y = {name: values[520:] for name, values in self.y.items()}
+        t = y["time"]
+        window = SimpleNamespace(start=t[0], stop=t[-1], step_s=10e-9, volts=self.point.volts)
+        got = grade.grade(window, y)
+        self.assertEqual(got["status"], "pass", got)
+
     def test_incomplete_and_nonfinite_are_unscored(self):
         for y in [{n: v[:-1] for n, v in self.y.items()},
                   {**self.y, "i(vdd)": [float("nan")]*len(self.y["time"])}]:
@@ -208,7 +234,7 @@ class Collector(unittest.TestCase):
         point = row["points"]["nominal"]["point"]
         files = {"points.json": {name: point for name in names},
                  "toolchain.json": {"backend": backend, "submitter_pdk": self.PIN},
-                 "report.json": {"units": units, "environment": {}}}
+                 "report.json": {"backend": backend, "units": units, "environment": {}}}
         for name, content in files.items():
             (directory / name).write_text(json.dumps(content))
         return files["report.json"]
@@ -252,6 +278,46 @@ class Collector(unittest.TestCase):
             report["environment"] = {"remote": {"shards": [
                 {"unit_ids": ["nominal"], "remote": {"error": "no capacity"}}]}}
             (d / "report.json").write_text(json.dumps(report))
+            rows = collect(d)["points"]
+            self.assertEqual(rows["nominal"]["reason"], "deck did not run: batch_no_capacity")
+            self.assertEqual(exit_status(rows.values()), 2)
+
+    def test_report_backend_must_match_the_campaign(self):
+        job = {"worker_environment": {"pdk": {"stamp_text": "store:elsewhere"}}}
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            report = self.campaign(d)
+            report.update(backend="batch", environment={"remote": job})
+            (d / "report.json").write_text(json.dumps(report))
+            rows = collect(d)["points"]
+            self.assertEqual(rows["nominal"]["reason"],
+                             "report backend batch differs from campaign backend local-parallel")
+            self.assertEqual(exit_status(rows.values()), 2)
+
+    def test_recorded_digests_are_of_the_bytes_read(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            self.campaign(d)
+            raw, report = d / "out/nominal/clock.raw", d / "report.json"
+            graded, parsed = raw.read_bytes(), report.read_bytes()
+
+            def replace_both(point, y):   # a rerun lands while grading
+                raw.write_bytes(b"replaced")
+                report.write_bytes(b"replaced")
+                return {"status": "pass"}
+
+            with mock.patch("record.grade", replace_both):
+                got = collect(d)
+            self.assertEqual(got["points"]["nominal"]["raw_sha256"],
+                             hashlib.sha256(graded).hexdigest())
+            self.assertEqual(got["report_sha256"], hashlib.sha256(parsed).hexdigest())
+
+    def test_single_job_capacity_refusal_is_recorded(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            self.campaign(d, backend="batch")
+            (d / "report.json").write_text(json.dumps({"schema_version": 1, "error": {
+                "command": "sim", "message": "refused", "code": "batch_no_capacity"}}))
             rows = collect(d)["points"]
             self.assertEqual(rows["nominal"]["reason"], "deck did not run: batch_no_capacity")
             self.assertEqual(exit_status(rows.values()), 2)

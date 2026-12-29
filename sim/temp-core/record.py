@@ -452,7 +452,7 @@ def write_record() -> int:
     md = [f"# Temperature-core campaign {rid}", "",
           "Issue #5. Graded against the **draft / proposed** row T9 of "
           "`spec/target-spec.md`; nothing is ratified and no bound is changed here.", "",
-          f"Supersedes `{SUPERSEDED}`, which stays as written. Its Monte Carlo decks left "
+          f"Supersedes `{SUPERSEDED}`, which is kept with its withdrawal note. Its Monte Carlo decks left "
           "the bias diode `XBD` without `mm_ok=1`, so the mirrors' gate voltage was nominal "
           "on every die; its worst-corner budget also dropped a corner from every point when "
           "one point lacked a spread, and its ΔVBE limits were first-order estimates.", "",

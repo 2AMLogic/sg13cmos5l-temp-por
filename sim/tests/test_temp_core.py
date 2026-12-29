@@ -153,5 +153,13 @@ class Record(unittest.TestCase):
         self.assertIsNone(record.dvbe_limit_mv(2.0, 27)[0])
 
 
+class Withdrawal(unittest.TestCase):
+    def test_superseded_record_says_so_itself(self):
+        path = testutil.SIM_DIR / "temp-core" / "records" / f"{record.SUPERSEDED}.md"
+        head = path.read_text().split("\n## ")[0]
+        for text in ("PARTLY WITHDRAWN", "XBD", "per point", "First-order"):
+            self.assertIn(text, head)
+
+
 if __name__ == "__main__":
     unittest.main()

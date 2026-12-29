@@ -32,14 +32,14 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-**Just opened, specification phase.** Nothing is designed yet, nothing has been
-taped out, and nothing has been measured.
+**Specification phase.** Block-level SPICE experiments cover the reset reference
+and the on-die chopping clock. The complete macro still awaits integration.
 
 **Not being built yet:**
 
-- **The reset path and temperature circuit.** There is no schematic or layout
-  of either. The only circuits are two SPICE candidates for the reset reference
-  (`design/por_ref_*.spice`), simulated in `sim/reset-ref/`.
+- **The complete reset path and temperature circuit.** The [reset reference](sim/reset-ref/)
+  and [chopping clock](sim/clock-gen/) have standalone benches. The temperature
+  core has yet to run with the on-die clock.
 - **A digital temperature readout.** The first version has analog outputs only.
   `rtl/`, `flow/` and `verification/` are scaffold folders with no design in
   them, and no synthesized logic is planned.

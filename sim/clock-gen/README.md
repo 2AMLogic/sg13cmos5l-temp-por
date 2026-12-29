@@ -1,0 +1,99 @@
+# On-die chopping clock
+
+`design/clock_gen.spice` exposes `vdd vss chop p1 p2 p3`. Five loaded
+inverters drive a divide-by-two latch and a three-phase divider. The first
+ring stage retains the source's intentional NMOS width asymmetry. There is
+no clock input. The upstream export and switch-gate bench are pinned to
+[`2AMLogic/sg13g2-temp-por@54c68c2`](https://github.com/2AMLogic/sg13g2-temp-por/tree/54c68c2dbed70464f5e2ceb7e510a4cddd760edf).
+
+Run `python3 sim/clock-gen/check_import.py` to print the complete netlist diff.
+It reverses only the listed header, subcircuit parameter and 13 device edits,
+then verifies the recovered bytes against the pinned export's SHA-256.
+`core-load.spice` is the byte-for-byte section from `Vld` through the last
+load transistor in the pinned `sim/clock-gen/testbench/clock_gen_fast10us.spice`.
+It loads chop and its complement with eight sets of switch gates, each
+phase with three sets, and includes all four complement inverters.
+
+## Capacitor sizing
+
+The Metal1–Metal4 `cap_cmomf` is a two-terminal fringe MoM. Its low-frequency
+model gives a linear load across the divider's full voltage swing. The PDK
+uses an OpenEMS-derived nominal density of 1.287 fF/µm² and a 1 TΩ leakage
+path across each device. The source ring and latch loads were about 235 fF
+and 30 fF respectively. [Pinned model and density formula](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/f7bca32694fe3d58be0cc7d9df4b9f5db7161a14/ihp-sg13cmos5l/libs.tech/ngspice/models/cap_cmomf.lib)
+
+| Nodes | Count | Nominal dimensions (µm) | Model C each (fF) | Plate area, group (µm²) |
+|---|---:|---:|---:|---:|
+| Ring, ro1–ro5 | 5 | 13.25 × 13.25 | 225.95 | 877.81 |
+| Divider, tm/ts and r1–r3 master/slave outputs | 8 | 5 × 5 | 32.18 | 200.00 |
+
+The total nominal plate area is 1,077.81 µm² before routing, spacing and
+transistors. In sensitivity runs the subcircuit parameter `k_c` scales one
+model dimension, hence just the capacitance. The drawn area stays nominal.
+All 13 capacitors move together.
+
+The process specification gives min/target/max **54/68/82 aF/µm²** for
+CAMET1/2, CAMET2/3 and CAMET3/4. Their ratios give 0.794, 1.000 and 1.206
+after rounding. These are adjacent-metal **area** capacitances. Applying
+that spread to a fringe MoM is an engineering assumption. The MoM corner
+sections share one nominal model and supply no independent spread or mismatch.
+[SG13CMOS5L process specification, rev. 0.2, §3.7, printed p. 20](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/f7bca32694fe3d58be0cc7d9df4b9f5db7161a14/ihp-sg13cmos5l/libs.doc/doc/SG13CMOS5L_os_process_spec.pdf#page=21)
+
+## Reproduce
+
+From the repository root on a configured KLT batch submitter, use a fresh
+directory for each run. The collector creates a new record exclusively.
+
+```sh
+scripts/setup-env.sh
+source .cache/env.sh
+cd sim/clock-gen
+python3 check_import.py
+python3 campaign.py startup _build/startup
+python3 campaign.py budget _build/budget
+python3 campaign.py corners _build/corners
+python3 record.py _build/corners records/my-corner-run.json
+```
+
+The `corners` campaign has 189 points. The five MOS corners and the two
+resistor-only corners in `harness/corners.py` cross −40/27/125 °C,
+1.08/1.20/1.32 V and all three capacitor scales. Resistor corners exercise
+the library selection even though the DUT contains no resistor instance.
+Each point ramps for 10 µs and holds for 250 µs. The `startup` bench uses
+literal 10 µs and 100 ms ramps to 1.08 V at −40 °C, tt, nominal C as
+requested in #6. The macro spec's constant-rate ramps to that rail would
+take 9 µs and 90 ms. `budget` runs at tt, 25 °C and 1.20 V and includes
+a second deck with p2 and p3 interchanged at the DUT interface. The two
+loads are identical. The measured rotation must reverse and the grader must
+fail that completed run. The startup and budget decks hold the rail for 2 ms.
+
+Every transient starts with a zero-supply operating point. The solver is
+first-order Gear with `cshunt=10 fF`, `rshunt=1 TΩ`, `abstol=1 nA` and
+`itl4=100`. These shunts load the circuit. The maximum integration step
+is 10 ns on the fast ramp and 100 ns on the slow ramp. The transient
+integrates from zero and saves the actual solver time points in the final
+100 µs. Neither the time of the first valid cycle nor recovery after a
+brown-out is measured here.
+
+## Read the measurements
+
+- Frequency comes from elapsed time between actual VDD/2 rising crossings.
+  The grader checks for sustained edges, 20–80% swings, exactly two oscillator
+  rises per chop period, and one ordered one-hot handover per interior chop
+  rise. It requires observations of all three handovers.
+- The signed handover gap is incoming rise minus outgoing fall at VDD/2.
+  Positive values are dead time. `worst_overlap_ns` uses linear interpolation.
+  `min_bracket_gap_ns` uses the earliest possible incoming crossing minus
+  the latest possible outgoing crossing between adjacent samples. A
+  nonnegative lower bound resolves the order at every observed handover.
+  Overlapping time brackets can leave non-overlap unresolved.
+- The positive total supply current is `-i(Vdd)`. The loaded generator's
+  contribution to #1 is `-i(Vdd)-i(Vld)`, excluding the separately sensed
+  load-rail current. The mean uses the trapezoidal integral over whole p1
+  rotations, comparing one and two rotations and doubling until the means
+  agree to 1% or the saved window runs out. Ripple is the sampled maximum
+  minus minimum over the entire saved window for each current. The rail is
+  ideal; a reset-path disturbance requires the joined circuit.
+- Timeouts, solver aborts, truncated windows and missing waveforms are
+  **not scored**. A functional failure requires a completed transient.
+  A batch record also requires a worker PDK stamp matching the repository pin.

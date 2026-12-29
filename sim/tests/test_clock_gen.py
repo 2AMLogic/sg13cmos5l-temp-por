@@ -1,0 +1,90 @@
+"""The clock port and waveform grader must fail closed without an installed PDK."""
+import hashlib
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parents[1] / "clock-gen"
+sys.path.insert(0, str(HERE))
+import check_import
+import grade
+from campaign import CIRCUIT, LOAD, Point, points
+from record import grade_run
+
+
+class ClockPort(unittest.TestCase):
+    def test_pin_and_load(self):
+        port = CIRCUIT.read_bytes().decode()
+        original = check_import.original(port)
+        self.assertEqual(original.count(" cap_cmim "), 13)
+        self.assertEqual(hashlib.sha256(LOAD.read_bytes()).hexdigest(),
+                         "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8")
+        for edit in [port.replace("w=0.18u", "w=0.15u"),
+                     port.replace("XRC2 ro3", "XRC2 ro4"), port[:-1]]:
+            with self.assertRaises(ValueError):
+                check_import.original(edit)
+
+    def test_corner_grid(self):
+        grid = dict(points("corners"))
+        self.assertEqual(len(grid), 189)
+        self.assertEqual({p.scale for p in grid.values()}, {0.794, 1., 1.206})
+
+
+class ClockGrader(unittest.TestCase):
+    def setUp(self):
+        self.point = Point(step_s=10e-9)
+        # 100 us of an ideal 200 kHz chop (400 kHz osc), at full rail.
+        # Phase transitions have 40 ns of dead time around each chop rise.
+        t = [self.point.start + k * 10e-9 for k in range(10001)]
+        v = self.point.volts
+        self.y = {"time": t, "v(vdd)": [v]*len(t), "i(vld)": [0.2e-6]*len(t),
+                  "i(vdd)": [-1.2e-6]*len(t),
+                  "v(chop)": [v * (k % 500 < 250) for k in range(len(t))],
+                  "v(xdut.osc)": [v * ((k+50) % 250 < 125) for k in range(len(t))]}
+        for n, name in enumerate(grade.PHASES):
+            self.y[name] = [v * (k//500 % 3 == n and 2 <= k % 500 < 498)
+                            for k in range(len(t))]
+
+    def test_counts_order_and_direct_supply_current(self):
+        got = grade.grade(self.point, self.y)
+        self.assertEqual(got["status"], "pass", got)
+        self.assertAlmostEqual(got["chop_kHz"], 200)
+        self.assertAlmostEqual(got["osc_kHz"], 400)
+        self.assertAlmostEqual(got["min_gap_ns"], 40)
+        self.assertAlmostEqual(got["generator_mean_uA"], 1)
+        self.assertAlmostEqual(got["supply_mean_uA"], 1.2)
+
+    def test_stopped_clock_and_reversed_rotation_fail(self):
+        y = self.y.copy()
+        y["v(chop)"] = [0.0]*len(y["time"])
+        self.assertEqual(grade.grade(self.point, y)["status"], "fail")
+        y = self.y.copy()
+        y["v(p2)"], y["v(p3)"] = y["v(p3)"], y["v(p2)"]
+        self.assertIn("wrong phase order", grade.grade(self.point, y)["reason"])
+
+    def test_measured_overlap_fails(self):
+        for n, name in enumerate(grade.PHASES):
+            self.y[name] = [self.point.volts * ((k - 500*n) % 1500 < 510)
+                            for k in range(len(self.y["time"]))]
+        result = grade.grade(self.point, self.y)
+        self.assertEqual(result["nonoverlap"], "overlap")
+        self.assertEqual(result["status"], "fail")
+        self.assertAlmostEqual(result["worst_overlap_ns"], 100)
+
+    def test_abort_cannot_satisfy_negative_control(self):
+        with TemporaryDirectory() as d:
+            err = Path(d) / "stderr"
+            err.write_text("tran: Timestep too small at time 0.024")
+            got = grade_run(self.point, Path(d) / "clock.raw", Path(d) / "stdout",
+                            err, exit_code=0, timed_out=False)
+            self.assertEqual(got["status"], "not scored")
+
+    def test_incomplete_and_nonfinite_are_unscored(self):
+        for y in [{n: v[:-1] for n, v in self.y.items()},
+                  {**self.y, "i(vdd)": [float("nan")]*len(self.y["time"])}]:
+            self.assertEqual(grade.grade(self.point, y)["status"], "not scored")
+
+
+if __name__ == "__main__":
+    unittest.main()

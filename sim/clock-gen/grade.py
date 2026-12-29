@@ -1,0 +1,143 @@
+"""Grade the actual ngspice time points at the settled rail (no resampling)."""
+from array import array
+from bisect import bisect_left
+from dataclasses import dataclass
+from itertools import pairwise
+import math
+import re
+from statistics import median
+
+VECTORS = ("time", "v(vdd)", "v(xdut.osc)", "v(chop)", "v(p1)", "v(p2)", "v(p3)",
+           "i(vdd)", "i(vld)")
+PHASES = ("v(p1)", "v(p2)", "v(p3)")
+
+
+def read_raw(path):
+    head, marker, data = path.read_bytes().partition(b"\nBinary:\n")
+    fields = dict(line.split(":", 1) for line in head.decode().splitlines() if ":" in line)
+    if not marker or fields.get("Flags", "").strip() != "real":
+        raise ValueError("expected real binary ngspice waveform")
+    names = re.findall(r"^\s*\d+\s+(\S+)\s+\S+", head.decode(), re.M)
+    if (len(names) != int(fields["No. Variables"]) or set(names) != set(VECTORS)
+            or len(data) != 8 * len(names) * int(fields["No. Points"])):
+        raise ValueError("missing vectors or incomplete waveform payload")
+    values = array("d")
+    values.frombytes(data)
+    return {name: values[i::len(names)] for i, name in enumerate(names)}
+
+
+@dataclass(frozen=True)
+class Edge:
+    t: float       # interpolated crossing
+    lo: float      # actual samples bracketing the crossing
+    hi: float
+    rising: bool
+
+
+def crossings(t, y, level):
+    edges = []
+    for i in range(1, len(t)):
+        a, b = y[i - 1], y[i]
+        if (a < level) != (b < level):
+            lo, hi = t[i - 1], t[i]
+            edges.append(Edge(lo + (level - a) * (hi - lo) / (b - a), lo, hi, b > a))
+    return edges
+
+
+def at(t, y, when):
+    j = bisect_left(t, when, 1)
+    fraction = (when - t[j-1]) / (t[j] - t[j-1])
+    return y[j-1] + fraction * (y[j] - y[j-1])
+
+
+def mean_current(t, y, lo, hi):
+    """Trapezoidal integral with interpolation at both rotation boundaries."""
+    i, j = bisect_left(t, lo), bisect_left(t, hi)
+    samples = [(lo, at(t, y, lo)), *zip(t[i:j], y[i:j]), (hi, at(t, y, hi))]
+    return sum((b-a) * (u+v) / 2 for (a, u), (b, v) in pairwise(samples)) / (hi-lo)
+
+
+def currents(t, y, p1_rises):
+    total = [-v for v in y["i(vdd)"]]
+    generator = [a - b for a, b in zip(total, y["i(vld)"])]
+    result = {"generator_pp_uA": (max(generator) - min(generator)) * 1e6,
+              "supply_pp_uA": (max(total) - min(total)) * 1e6}
+    rotations = 1
+    while 2 * rotations < len(p1_rises):
+        hi = p1_rises[-1]
+        lo = p1_rises[-1 - 2 * rotations]
+        half = p1_rises[-1 - rotations]
+        a = mean_current(t, generator, half, hi)
+        b = mean_current(t, generator, lo, hi)
+        converged = abs(a - b) <= 0.01 * abs(b)
+        result.update(rotations=2 * rotations, generator_mean_uA=b * 1e6,
+                      supply_mean_uA=mean_current(t, total, lo, hi) * 1e6,
+                      converged_1pct=converged)
+        if converged:
+            break
+        rotations *= 2
+    return result
+
+
+def grade(point, y):
+    t = y["time"]
+    if (len(t) < 2 or any(len(v) != len(t) or not all(map(math.isfinite, v)) for v in y.values())
+            or any(b <= a for a, b in pairwise(t))):
+        return {"status": "not scored", "reason": "invalid time series"}
+    if (abs(t[-1] - point.stop) > 1e-13 or abs(t[0] - point.start) > point.step_s * 1.001
+            or any(b - a > point.step_s * 1.001 for a, b in pairwise(t))):
+        return {"status": "not scored", "reason": "incomplete steady window", "last_s": t[-1]}
+    if max(abs(v - point.volts) for v in y["v(vdd)"]) > 0.002:
+        return {"status": "fail", "reason": "supply did not hold its rail"}
+    edges = {name: crossings(t, y[name], point.volts / 2) for name in ("v(xdut.osc)", "v(chop)", *PHASES)}
+    rises = {name: [e.t for e in events if e.rising] for name, events in edges.items()}
+    chop, osc = rises["v(chop)"], rises["v(xdut.osc)"]
+    result = {"status": "fail", "samples": len(t), "last_s": t[-1],
+              **currents(t, y, rises["v(p1)"])}
+    for name, events in [("osc", osc), ("chop", chop)]:
+        if len(events) < 5:
+            return {**result, "reason": f"fewer than five {name} rises"}
+        intervals = [b-a for a, b in pairwise(events)]
+        result[name + "_kHz"] = (len(events)-1) / (events[-1]-events[0]) / 1e3
+        if max(*intervals, events[0]-t[0], t[-1]-events[-1]) > 1.5 * median(intervals):
+            return {**result, "reason": f"{name} stopped or missed a period"}
+    # A divide-by-two clock, with both inputs swinging at least from 20% to 80%.
+    for name, events in edges.items():
+        for a, b in pairwise(events):
+            i, j = bisect_left(t, a.t), bisect_left(t, b.t)
+            pulse = y[name][i:j]
+            if not pulse or (max(pulse) < .8 * point.volts if a.rising else min(pulse) > .2 * point.volts):
+                return {**result, "reason": f"runt pulse on {name}"}
+    if any(bisect_left(osc, b) - bisect_left(osc, a) != 2 for a, b in pairwise(chop)):
+        return {**result, "reason": "oscillator does not divide by two"}
+
+    # Each chop rise advances the one-hot phase. Inspect every phase crossing
+    # between the midpoints of the adjoining chop periods, including glitches.
+    sequence, gaps, clearance, upper = [], [], [], []
+    for prev, clk, nxt in zip(chop, chop[1:], chop[2:]):
+        left, right = (prev+clk)/2, (clk+nxt)/2
+        outgoing = [n for n in PHASES if at(t, y[n], left) >= point.volts/2]
+        incoming = [n for n in PHASES if at(t, y[n], right) >= point.volts/2]
+        transitions = [(n, e) for n in PHASES for e in edges[n] if left < e.t <= right]
+        if len(outgoing) != 1 or len(incoming) != 1 or len(transitions) != 2:
+            return {**result, "reason": "missing one-hot state or extra phase transitions"}
+        old, new = PHASES.index(outgoing[0]), PHASES.index(incoming[0])
+        if new != (old+1) % 3:
+            return {**result, "reason": f"wrong phase order p{old+1} -> p{new+1}"}
+        fall = [e for n, e in transitions if n == outgoing[0] and not e.rising]
+        rise = [e for n, e in transitions if n == incoming[0] and e.rising]
+        if len(fall) != 1 or len(rise) != 1:
+            return {**result, "reason": "wrong phase edges at handover"}
+        sequence.append(new+1)
+        gaps.append((rise[0].t - fall[0].t) * 1e9)
+        clearance.append((rise[0].lo - fall[0].hi) * 1e9)
+        upper.append((rise[0].hi - fall[0].lo) * 1e9)
+    if len(set(sequence)) < 3:
+        return {**result, "reason": "incomplete phase rotation"}
+    result.update(status="pass", phase_order=sequence[:3], handovers=len(gaps),
+                  worst_overlap_ns=max(0.0, -min(gaps)), min_gap_ns=min(gaps), max_gap_ns=max(gaps),
+                  min_bracket_gap_ns=min(clearance),
+                  nonoverlap="resolved" if min(clearance) >= 0 else "unresolved")
+    if min(upper) < 0:
+        result.update(status="fail", nonoverlap="overlap", reason="overlapping phases at VDD/2")
+    return result

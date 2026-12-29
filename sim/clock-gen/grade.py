@@ -112,22 +112,32 @@ def overlap(t, y, level):
     return longest, sampled
 
 
-def handovers(point, t, y, chop, edges):
+def extrapolate(outer, inner):
+    """Extend one period, propagating both crossing brackets."""
+    return Edge(2*outer.t - inner.t, 2*outer.lo - inner.hi, 2*outer.hi - inner.lo, True)
+
+
+def handovers(point, t, y, edges):
     """Every phase handover in the window as (time, new phase, fall, rise).
 
     Returns (observed, None), or (None, reason) if the rotation is broken. A
     handover cut by either end of the window is left out of the statistics.
     """
-    level, slack = point.volts / 2, point.step_s
+    level = point.volts / 2
     # One extrapolated period at each end catches edges beyond the outer chop rises.
-    clocks = [2*chop[0] - chop[1], *chop, 2*chop[-1] - chop[-2]]
+    chop = [e for e in edges["v(chop)"] if e.rising]
+    clocks = [extrapolate(chop[0], chop[1]), *chop, extrapolate(chop[-1], chop[-2])]
     interior = range(2, len(clocks) - 2)
     ends = (0, 1, len(clocks) - 2, len(clocks) - 1)
-    observed, fall_offsets, rise_offsets, gaps = [], [], [], []
+    # Interior crossings bound the possible phase delays at the window ends.
+    # The solver's maximum step can be much larger than the actual brackets.
+    observed = []
+    offsets = {False: [], True: []}
+    max_gap = 0.0
     for k in (*interior, *ends):
-        clk = clocks[k]
-        left = max(t[0], (clocks[k-1] + clk)/2) if k else t[0]
-        right = min(t[-1], (clk + clocks[k+1])/2) if k + 1 < len(clocks) else t[-1]
+        clk = clocks[k].t
+        left = max(t[0], (clocks[k-1].t + clk)/2) if k else t[0]
+        right = min(t[-1], (clk + clocks[k+1].t)/2) if k + 1 < len(clocks) else t[-1]
         if right <= left:
             continue
         transitions = sorted(((e, n) for n in PHASES for e in edges[n] if left < e.t <= right),
@@ -138,9 +148,12 @@ def handovers(point, t, y, chop, edges):
         # legitimate only if the driving edge can lie outside the saved window.
         if k in (0, len(clocks) - 1):
             for e, _ in transitions:
-                offsets = rise_offsets if e.rising else fall_offsets
-                if not (e.t - max(offsets) - slack < t[0] if k == 0
-                        else e.t - min(offsets) + slack > t[-1]):
+                delays = offsets[e.rising]
+                if k == 0:
+                    outside = e.lo - max(hi for lo, hi in delays) < t[0]
+                else:
+                    outside = e.hi - min(lo for lo, hi in delays) > t[-1]
+                if not outside:
                     return None, "phase handover without an observed chop edge"
         if k in interior:
             outgoing = [n for n in PHASES if at(t, y[n], left) >= level]
@@ -153,12 +166,13 @@ def handovers(point, t, y, chop, edges):
             if len(transitions) < 2:
                 # Accept a partial handover only if the window can have cut it.
                 if fall:
-                    cut = fall[0][0].t + max(gaps) + slack > t[-1]
+                    cut = fall[0][0].hi + max_gap > t[-1]
                 elif rise:
-                    cut = rise[0][0].t - max(gaps) - slack < t[0]
+                    cut = rise[0][0].lo - max_gap < t[0]
                 else:
-                    cut = (clk + min(fall_offsets + rise_offsets) - slack < t[0]
-                           or clk + max(fall_offsets + rise_offsets) + slack > t[-1])
+                    delays = offsets[False] + offsets[True]
+                    cut = (clocks[k].lo + min(lo for lo, hi in delays) < t[0]
+                           or clocks[k].hi + max(hi for lo, hi in delays) > t[-1])
                 if not cut:
                     return None, "missing handover at window end"
                 continue
@@ -173,9 +187,9 @@ def handovers(point, t, y, chop, edges):
             return None, "wrong phase edges at handover"
         (down, _), (up, _) = fall[0], rise[0]
         if k in interior:
-            fall_offsets.append(down.t - clk)
-            rise_offsets.append(up.t - clk)
-            gaps.append(abs(up.t - down.t))
+            for edge in (down, up):
+                offsets[edge.rising].append((edge.lo - clocks[k].hi, edge.hi - clocks[k].lo))
+            max_gap = max(max_gap, up.hi - down.lo, down.hi - up.lo)
         observed.append((clk, new+1, down, up))
     return sorted(observed, key=lambda item: item[0]), None
 
@@ -217,7 +231,7 @@ def grade(point, y):
     result["worst_overlap_ns"] = worst * 1e9
     if sampled:
         result["nonoverlap"] = "overlap"
-    observed, broken = handovers(point, t, y, chop, edges)
+    observed, broken = handovers(point, t, y, edges)
     if broken:
         return {**result, "reason": broken}
     sequence = [new for _, new, _, _ in observed]

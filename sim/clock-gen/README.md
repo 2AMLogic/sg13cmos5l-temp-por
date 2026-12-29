@@ -20,6 +20,9 @@ phase timing, current, ripple and completed controls. The
 points and states the chop range; 108 of the 189 points have not run.
 The [regrade note](records/20261229-regrade.md) limits what both records show:
 78 of the 80 corner passes were not checked at the ends of the saved window.
+The [corner matrix record](records/20261229-matrix.md) reruns five of the seven
+corners: 126 points pass, **all nine `ff` 125 °C points fail** phase order, and
+`ss` and `fs` are not scored.
 
 ## Capacitor sizing
 
@@ -63,6 +66,24 @@ python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
 
+Batch submission for `slow-long` is blocked. The fleet's `simlong` image
+lacks the pinned `ihp-sg13cmos5l` PDK
+([klayout-tools#12105](https://github.com/2AMLogic/klayout-tools/issues/12105)).
+The intended route is the fleet: once that gap is closed, remove the guard in
+`campaign.py` and submit there.
+
+A local run of the four 100 ms solver variants is only for a dedicated
+simulation host with the pinned toolchain. Do **not** run it on a shared
+dispatch worker or crew host, including as a fallback after a batch refusal.
+From `sim/clock-gen`, use the commands below. Each deck has a 7000 s timeout.
+Use the corresponding `fast-match` point for the 10 µs control with the same
+options and maximum step. Both groups still lack results.
+
+```sh
+python3 campaign.py slow-long _build/slow-long --backend local-parallel
+python3 campaign.py fast-match _build/fast-match --backend local-parallel
+```
+
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or
 an ineffective negative control. A reversed rotation is the expected outcome
@@ -89,7 +110,8 @@ comparison of frequency, handover timing and sampled current ripple.
 Every transient starts with a zero-supply operating point. The solver is
 first-order Gear with `cshunt=10 fF`, `rshunt=1 TΩ`, `abstol=1 nA` and
 `itl4=100`. These shunts load the circuit. The maximum integration step
-is 10 ns on the fast ramp and 100 ns on the baseline slow ramp.
+is 10 ns on the fast ramp and 100 ns on the baseline slow ramp;
+`fast-match` instead takes the step of the slow variant it matches.
 `campaign.py slow-retry` repeats the slow ramp with a 50 ns limit, the KLU
 linear solver, `trtol=1` and `chgtol=1e-17 C` to reduce integration error
 when the ring first switches. `--timeout-s` sets the per-deck wall time
@@ -105,7 +127,9 @@ brown-out is measured here.
   rises per chop period, and one ordered one-hot handover per chop rise.
   Every fully observed handover enters the gap statistics; one cut by the end
   of the window does not. A handover inside the window needs an observed chop
-  rise unless that rise can lie outside the window. Two phases high at any saved point is a failure. It
+  rise unless that rise can lie outside the window. The grader bounds phase
+  delays using the samples bracketing each interior chop and phase crossing.
+  Two phases high at any saved point is a failure. It
   requires observations of all three handovers.
 - The signed handover gap is incoming rise minus outgoing fall at VDD/2.
   Positive values are dead time. `worst_overlap_ns` uses linear interpolation.

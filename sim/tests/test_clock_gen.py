@@ -56,10 +56,58 @@ class ClockPort(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
             self.assertEqual(grade.grade(Point(**row["point"]), grade.read_raw(raw))["status"], "pass")
 
+    def test_matrix_record_replays_a_pass_and_the_ff_hot_failure(self):
+        root = campaign.HERE / "records/20261229-matrix"
+        rows = json.loads((root / "record.json").read_text())["points"]
+        for name, status in (("tt_27c_1p20v_k1p000", "pass"),
+                             ("ff_125c_1p08v_k1p000", "fail")):
+            row = rows[name]
+            raw = gzip.decompress((root / f"{name}.raw.gz").read_bytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
+            self.assertEqual(grade.grade(Point(**row["point"]), grade.read_raw(raw))["status"],
+                             status)
+
     def test_corner_grid(self):
         grid = dict(points("corners"))
         self.assertEqual(len(grid), 189)
         self.assertEqual({p.scale for p in grid.values()}, {0.794, 1., 1.206})
+
+
+class ClockSolverVariants(unittest.TestCase):
+    PDK = SimpleNamespace(variant="v", osdi_rel=[],
+                          family_libs_rel={f: f"{f}.lib" for f in campaign.FAMILIES})
+
+    def test_solver_variants_change_only_the_options_line(self):
+        for name, point in points("slow-long"):
+            self.assertEqual((point.corner, point.temp, point.volts, point.scale, point.ramp_s),
+                             ("tt", -40, 1.08, 1.0, 0.1), name)
+            plain = campaign.deck(Point(**{**campaign.asdict(point), "options": ""}),
+                                  self.PDK, "circuit", "load").splitlines()
+            changed = campaign.deck(point, self.PDK, "circuit", "load").splitlines()
+            differing = [(a, b) for a, b in zip(plain, changed) if a != b]
+            self.assertEqual(len(plain), len(changed))
+            self.assertEqual(differing, [(f".options {campaign.SOLVER}",
+                                          f".options {campaign.SOLVER} {point.options}")])
+
+    def test_slow_long_batch_is_blocked_before_submission(self):
+        with TemporaryDirectory() as d, mock.patch.object(campaign.subprocess, "run") as run:
+            out = Path(d) / "retry"
+            with mock.patch("sys.argv", ["campaign.py", "slow-long", str(out)]):
+                with self.assertRaisesRegex(SystemExit, "simlong.*ihp-sg13cmos5l"):
+                    campaign.main()
+            run.assert_not_called()
+            self.assertFalse(out.exists())
+
+    def test_each_slow_variant_has_a_matching_fast_ramp(self):
+        slow = [(p.options, p.step_s) for _, p in points("slow-long")]
+        fast = [p for _, p in points("fast-match")]
+        self.assertEqual([(p.options, p.step_s) for p in fast], slow)
+        self.assertEqual({p.ramp_s for p in fast}, {10e-6})
+
+    def test_each_group_submits_distinct_decks(self):
+        for group in ("slow-long", "fast-match"):
+            decks = [campaign.deck(p, self.PDK, "circuit", "load") for _, p in points(group)]
+            self.assertEqual((len(decks), len(set(decks))), (4, 4), group)
 
 
 class ClockGrader(unittest.TestCase):
@@ -191,6 +239,21 @@ class ClockGrader(unittest.TestCase):
             got = grade.grade(window, y)
             self.assertEqual((got["status"], got.get("reason")),
                              ("fail", "phase handover without an observed chop edge"), got)
+
+    def test_missing_outer_chop_pulses_with_coarse_step_limits(self):
+        # Keep the actual 10 ns samples. Both outer rises are 55 ns from a boundary.
+        whole = {name: values[494:9506] for name, values in self.y.items()}
+        t = whole["time"]
+        for step in (100e-9, 1e-6):
+            window = SimpleNamespace(start=t[0], stop=t[-1], step_s=step, volts=self.point.volts)
+            self.assertEqual(grade.grade(window, whole)["status"], "pass")
+            for pulse in (6, 9006):
+                with self.subTest(step=step, pulse=pulse):
+                    chop = list(whole["v(chop)"])
+                    chop[pulse:pulse+250] = [0.0] * len(chop[pulse:pulse+250])
+                    got = grade.grade(window, {**whole, "v(chop)": chop})
+                    self.assertEqual((got["status"], got.get("reason")),
+                                     ("fail", "phase handover without an observed chop edge"), got)
 
     def test_handover_driven_from_before_the_window_passes(self):
         # Shift the phases 40 samples late, then start the window between the

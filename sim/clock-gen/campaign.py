@@ -37,6 +37,7 @@ class Point:
     swap: bool = False
     hold_s: float = 2e-3
     refined: bool = False
+    options: str = ""   # extra .options for solver-only changes; no element is added
 
     @property
     def stop(self):
@@ -57,6 +58,8 @@ def deck(point, pdk, circuit, load):
     solver = SOLVER
     if point.refined:
         solver += " klu trtol=1 chgtol=1e-17"
+    if point.options:
+        solver += " " + point.options
     return "\n".join([
         "* Loaded SG13CMOS5L chopping clock",
         *libraries, f".temp {point.temp}", f".options {solver}",
@@ -82,6 +85,17 @@ def points(group):
     elif group == "slow-retry":
         yield "cold_slow_refined", Point(temp=-40, volts=1.08, ramp_s=0.1,
                                          step_s=50e-9, refined=True)
+    elif group in ("slow-long", "fast-match"):
+        # One maximum step and solver change per name, on both supply ramps.
+        for label, step_s, options in (
+                ("klu", 100e-9, "klu"),
+                ("klu_chg", 100e-9, "klu chgtol=1e-17"),
+                ("klu_chg_1us", 1e-6, "klu chgtol=1e-17"),
+                ("klu_tr1", 100e-9, "klu trtol=1 chgtol=1e-17")):
+            ramp_s = 0.1 if group == "slow-long" else 10e-6
+            yield f"{group.replace('-', '_')}_{label}", Point(
+                temp=-40, volts=1.08, ramp_s=ramp_s, step_s=step_s, hold_s=250e-6,
+                options=options)
     elif group == "budget":
         yield "budget", Point()
     elif group == "control":
@@ -94,6 +108,11 @@ def points(group):
 
 
 def build(group, directory, backend, name=None, timeout_s=None):
+    # Remove this guard once 2AMLogic/klayout-tools#12105 is closed and verified.
+    if group == "slow-long" and backend == "batch":
+        raise SystemExit("slow-long batch blocked: simlong lacks ihp-sg13cmos5l "
+                         "(2AMLogic/klayout-tools#12105). A local run needs a dedicated "
+                         "simulation host, not a shared dispatch worker; see README.md.")
     selected = dict(points(group))
     if name is not None:
         if name not in selected:
@@ -114,13 +133,17 @@ def build(group, directory, backend, name=None, timeout_s=None):
         (directory / path).write_text(deck(point, pdk, circuit.decode(), load.decode()))
         # Fast-corner points need about 450 s on one core; leave room for slower workers.
         timeout = 3300 if point.hold_s == 2e-3 else 1800
+        if group == "slow-long":
+            timeout = 7000
         entries.append({"id": name, "deck": str(path), "outputs": ["clock.raw"],
                         "timeout_s": timeout_s or timeout})
         manifest[name] = asdict(point)
     request = {"models": {"pdk": pdk.variant}, "decks": entries}
     if backend == "batch":
         # Each job holds at most 27 decks (189 points make 7 jobs) on a 16-vCPU worker.
-        request["batch"] = {"job_timeout_s": 3500, "max_units_per_job": 27}
+        # Two jobs in flight: launching all seven at once ran out of fleet capacity.
+        request["batch"] = {"job_timeout_s": 3500, "max_units_per_job": 27,
+                            "max_concurrent_jobs": 2}
         request["options"] = {"max_workers": 8}
     (directory / "request.json").write_text(json.dumps(request, indent=2) + "\n")
     (directory / "points.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -134,7 +157,8 @@ def build(group, directory, backend, name=None, timeout_s=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=["corners", "startup", "slow-retry", "budget", "control", "resolution"])
+    parser.add_argument("group", choices=["corners", "startup", "slow-retry", "slow-long", "fast-match",
+                                          "budget", "control", "resolution"])
     parser.add_argument("directory", type=Path, help="new campaign output directory")
     parser.add_argument("--backend", choices=["batch", "local-parallel"], default="batch")
     parser.add_argument("--point", help="run a single named deck, e.g. cold_slow")

@@ -18,6 +18,8 @@ The [loaded-clock record](records/20261229-loaded.md) gives measured frequencies
 phase timing, current, ripple and completed controls. The
 [partial corner campaign](records/20261229-corners.md) adds 80 passing fleet
 points and states the chop range; 108 of the 189 points have not run.
+The [regrade note](records/20261229-regrade.md) limits what both records show:
+78 of the 80 corner passes were not checked at the ends of the saved window.
 
 ## Capacitor sizing
 
@@ -100,8 +102,10 @@ brown-out is measured here.
 
 - Frequency comes from elapsed time between actual VDD/2 rising crossings.
   The grader checks for sustained edges, 20–80% swings, exactly two oscillator
-  rises per chop period, and one ordered one-hot handover per interior chop
-  rise. It requires observations of all three handovers.
+  rises per chop period, and one ordered one-hot handover per chop rise.
+  Every fully observed handover enters the gap statistics; one cut by the end
+  of the window does not. Two phases high at any saved point is a failure. It
+  requires observations of all three handovers.
 - The signed handover gap is incoming rise minus outgoing fall at VDD/2.
   Positive values are dead time. `worst_overlap_ns` uses linear interpolation.
   `min_bracket_gap_ns` uses the earliest possible incoming crossing minus
@@ -117,4 +121,7 @@ brown-out is measured here.
   ideal. Measuring a reset-path disturbance requires the joined circuit.
 - Timeouts, solver aborts, truncated windows and missing waveforms are
   **not scored**. A functional failure requires a completed transient.
-  A batch record also requires a worker PDK stamp matching the repository pin.
+  So does a waveform without a matching digest in its `unit.json`.
+  A batch unit also requires its own job's worker PDK stamp to match the
+  repository pin. A unit skipped by `klt sim --resume` is not scored unless the
+  report keeps the shard that ran it; rerun it in a new directory instead.

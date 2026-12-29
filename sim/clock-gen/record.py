@@ -18,7 +18,7 @@ def unscored(reason):
     return {"status": "not scored", "reason": reason}
 
 
-def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out):
+def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out, expected_sha256):
     if timed_out:
         return unscored("simulator timeout")
     # ngspice can return zero after an aborted transient; a partial raw file
@@ -29,19 +29,59 @@ def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out):
                 return unscored(line.strip()[:300])
     if exit_code != 0:
         return unscored(f"simulator exit {exit_code}")
-    return grade(point, read_raw(raw.read_bytes()))
+    data = raw.read_bytes()   # hash and grade the same bytes
+    if not expected_sha256:
+        return unscored("no completion digest for the waveform")
+    if hashlib.sha256(data).hexdigest() != expected_sha256:
+        return unscored("waveform digest differs from the simulator output")
+    return grade(point, read_raw(data))
 
 
-def worker_pdk(remote, units, pin):
-    """The PDK stamp of every batch job that ran a deck. A split run has one per shard."""
-    ran = {name for name, unit in units.items() if unit.get("exit_code") is not None}
-    jobs = ([shard for shard in remote["shards"] if ran & set(shard["unit_ids"])]
-            if "shards" in remote else [{"remote": remote}])
-    stamps = {(((job.get("remote") or {}).get("worker_environment") or {}).get("pdk") or {})
-              .get("stamp_text") for job in jobs}
-    if stamps != {f"store:{pin}"}:
-        raise ValueError(f"worker PDK stamp differs from pinned commit: {sorted(map(str, stamps))}")
-    return f"store:{pin}"
+def completion_digest(artifacts, name, unit, deck_hash):
+    """The waveform digest KLT wrote when this unit finished this deck, else None.
+
+    ``unit.json`` is the completion record; older KLT reports carry no digest.
+    A digest in the report, or of either log, must agree where it is recorded.
+    """
+    try:
+        done = json.loads((artifacts / "unit.json").read_text())
+        expected = done["output_sha256"]["clock.raw"]
+        if done["result"]["id"] != name or done["key"]["deck_sha256"] != deck_hash:
+            return None
+        reported = (unit.get("output_sha256") or {}).get("clock.raw")
+        if reported and reported != expected:
+            return None
+        for stream in ("stdout", "stderr"):
+            logged = done["result"].get(f"{stream}_sha256")
+            if logged and digest(artifacts / f"{stream}.bin") != logged:
+                return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return expected
+
+
+def worker_stamps(report):
+    """Unit id -> PDK stamp of the batch job that ran it (None if not reported).
+
+    A split run has one job per shard. An unsplit job ran only the units that
+    were not resumed, so a resumed unit gets no stamp from it.
+    """
+    remote = report["environment"].get("remote") or {}
+
+    def stamp(job):
+        return (((job or {}).get("worker_environment") or {}).get("pdk") or {}).get("stamp_text")
+
+    if "shards" in remote:
+        stamps = {}
+        for shard in remote["shards"]:
+            found = stamp(shard.get("remote"))
+            for name in shard["unit_ids"]:
+                # Conflicting jobs for one unit leave it without provenance.
+                stamps[name] = found if stamps.get(name, found) == found else None
+        return stamps
+    resumed = set((report["environment"].get("resume") or {}).get("resumed_ids") or [])
+    return {unit["id"]: stamp(remote) for unit in report["units"]
+            if not unit.get("resumed") and unit["id"] not in resumed}
 
 
 def not_run(unit):
@@ -56,9 +96,9 @@ def collect(directory):
     env = json.loads((directory / "toolchain.json").read_text())
     units = {unit["id"]: unit for unit in report["units"]}
     pin = json.loads((SIM / "pdk.json").read_text())["source"]["commit"]
-    if env["backend"] == "batch":
-        env["worker_pdk"] = worker_pdk(report["environment"]["remote"], units, pin)
-    elif env["submitter_pdk"] != pin:
+    batch = env["backend"] == "batch"
+    stamps = worker_stamps(report) if batch else {}
+    if not batch and env["submitter_pdk"] != pin:
         raise ValueError("local PDK differs from pinned commit")
     env["klt"] = report["environment"].get("klt_version")
     result = {}
@@ -73,19 +113,22 @@ def collect(directory):
             verdict = unscored(not_run(unit))
         elif unit.get("deck_sha256") != deck_hash:
             verdict = unscored("executed deck does not match request")
+        elif batch and stamps.get(name) != f"store:{pin}":
+            verdict = unscored(f"no worker PDK stamp matching the pin: {stamps.get(name)}")
         else:
+            if batch:
+                row["worker_pdk"] = stamps[name]
             row.update(engine=unit.get("engine_version") or report["environment"].get("engine_version"),
                        duration_s=unit["duration_s"])
             try:
                 raw = artifacts / "clock.raw"
                 verdict = grade_run(Point(**fields), raw, artifacts / "stdout.bin",
                                     artifacts / "stderr.bin", exit_code=unit["exit_code"],
-                                    timed_out=unit["timed_out"])
+                                    timed_out=unit["timed_out"],
+                                    expected_sha256=completion_digest(artifacts, name, unit,
+                                                                      deck_hash))
                 if raw.is_file():
                     row["raw_sha256"] = digest(raw)
-                    expected = (unit.get("output_sha256") or {}).get("clock.raw")
-                    if expected and expected != row["raw_sha256"]:
-                        verdict = unscored("waveform digest differs from the simulator output")
                 if unit["status"] != "pass" and verdict["status"] != "not scored":
                     verdict = unscored(f"KLT unit status {unit['status']}")
             except (OSError, ValueError, KeyError) as e:

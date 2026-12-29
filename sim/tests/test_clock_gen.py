@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE))
 import check_import
 import grade
 from campaign import CIRCUIT, LOAD, Point, points
-from record import exit_status, grade_run, not_run, worker_pdk
+from record import collect, exit_status, grade_run, not_run, worker_stamps
 
 
 class ClockPort(unittest.TestCase):
@@ -113,18 +113,19 @@ class ClockGrader(unittest.TestCase):
             err = Path(d) / "stderr"
             err.write_text("tran: Timestep too small at time 0.024")
             got = grade_run(self.point, Path(d) / "clock.raw", Path(d) / "stdout",
-                            err, exit_code=0, timed_out=False)
+                            err, exit_code=0, timed_out=False, expected_sha256=None)
             self.assertEqual(got["status"], "not scored")
 
-    def test_every_shard_that_ran_must_report_the_pinned_pdk(self):
+    def test_provenance_is_per_unit(self):
         job = {"worker_environment": {"pdk": {"stamp_text": "store:abc"}}}
-        units = {"a": {"exit_code": 0}, "b": {"exit_code": None}}
-        shards = [{"unit_ids": ["a"], "remote": job},
-                  {"unit_ids": ["b"], "remote": {"error": "no capacity"}}]
-        self.assertEqual(worker_pdk(job, units, "abc"), "store:abc")
-        self.assertEqual(worker_pdk({"shards": shards}, units, "abc"), "store:abc")
-        with self.assertRaises(ValueError):
-            worker_pdk({"shards": shards}, {**units, "b": {"exit_code": 0}}, "abc")
+        report = {"units": [{"id": "a"}, {"id": "b", "resumed": True}],
+                  "environment": {"remote": job}}
+        self.assertEqual(worker_stamps(report), {"a": "store:abc"})
+        report["environment"] = {"remote": {"shards": [{"unit_ids": ["a"], "remote": job}]}}
+        self.assertEqual(worker_stamps(report), {"a": "store:abc"})
+        report["environment"]["remote"]["shards"].append(
+            {"unit_ids": ["b"], "remote": {"error": "no capacity"}})
+        self.assertEqual(worker_stamps(report), {"a": "store:abc", "b": None})
 
     def test_a_deck_that_never_ran_says_why(self):
         unit = {"exit_code": None, "status": "error",
@@ -139,10 +140,121 @@ class ClockGrader(unittest.TestCase):
         self.assertEqual(exit_status([{**row, "status": "pass"}]), 1)
         self.assertEqual(exit_status([{**row, "reason": "supply did not hold its rail"}]), 1)
 
+    def hold_high(self, name, start, samples):
+        self.y[name][start:start+samples] = [self.point.volts] * samples
+
+    def test_overlap_at_the_last_handover_fails(self):
+        # Last handover is at sample 9500; hold the outgoing phase 100 ns longer.
+        self.hold_high("v(p1)", 9498, 12)
+        got = grade.grade(self.point, self.y)
+        self.assertEqual((got["status"], got["nonoverlap"]), ("fail", "overlap"), got)
+        self.assertGreater(got["worst_overlap_ns"], 70)
+
+    def test_overlap_at_the_first_handover_fails(self):
+        self.hold_high("v(p1)", 498, 12)
+        got = grade.grade(self.point, self.y)
+        self.assertEqual((got["status"], got["nonoverlap"]), ("fail", "overlap"), got)
+
+    def test_overlap_away_from_any_handover_fails(self):
+        self.hold_high("v(p3)", 9800, 10)
+        got = grade.grade(self.point, self.y)
+        self.assertEqual((got["status"], got["nonoverlap"]), ("fail", "overlap"), got)
+
+    def test_first_and_last_handovers_are_in_the_gap_statistics(self):
+        baseline = grade.grade(self.point, self.y)
+        self.assertEqual(baseline["handovers"], 19)   # chop rises at 500 ... 9500
+        for start in (500, 9500):   # delay the incoming phase by 60 ns
+            y = {name: list(values) for name, values in self.y.items()}
+            name = grade.PHASES[start // 500 % 3]
+            y[name][start+2:start+8] = [0.0] * 6
+            got = grade.grade(self.point, y)
+            self.assertEqual(got["status"], "pass", got)
+            self.assertAlmostEqual(got["max_gap_ns"], 100)
+
+    def test_missing_last_handover_fails(self):
+        for name in grade.PHASES:
+            self.y[name][9498:] = [0.0] * (len(self.y["time"]) - 9498)
+        self.assertEqual(grade.grade(self.point, self.y)["status"], "fail")
+
     def test_incomplete_and_nonfinite_are_unscored(self):
         for y in [{n: v[:-1] for n, v in self.y.items()},
                   {**self.y, "i(vdd)": [float("nan")]*len(self.y["time"])}]:
             self.assertEqual(grade.grade(self.point, y)["status"], "not scored")
+
+
+class Collector(unittest.TestCase):
+    """collect() against a campaign laid out as KLT returns it."""
+    PIN = json.loads((HERE.parent / "pdk.json").read_text())["source"]["commit"]
+
+    def campaign(self, directory, names=("nominal",), backend="local-parallel"):
+        row = json.loads((HERE / "records/20261229-loaded/record.json").read_text())
+        data = gzip.decompress((HERE / "records/20261229-loaded/nominal.raw.gz").read_bytes())
+        sha = hashlib.sha256(data).hexdigest()
+        (directory / "decks").mkdir()
+        units = []
+        for name in names:
+            (directory / "decks" / f"{name}.spice").write_text(name)
+            deck = hashlib.sha256(name.encode()).hexdigest()
+            out = directory / "out" / name
+            out.mkdir(parents=True)
+            (out / "clock.raw").write_bytes(data)
+            (out / "stdout.bin").write_bytes(b"")
+            (out / "stderr.bin").write_bytes(b"")
+            (out / "unit.json").write_text(json.dumps(
+                {"key": {"deck_sha256": deck}, "output_sha256": {"clock.raw": sha},
+                 "result": {"id": name}}))
+            units.append({"id": name, "deck_sha256": deck, "exit_code": 0, "timed_out": False,
+                          "status": "pass", "duration_s": 1.0})
+        point = row["points"]["nominal"]["point"]
+        files = {"points.json": {name: point for name in names},
+                 "toolchain.json": {"backend": backend, "submitter_pdk": self.PIN},
+                 "report.json": {"units": units, "environment": {}}}
+        for name, content in files.items():
+            (directory / name).write_text(json.dumps(content))
+        return files["report.json"]
+
+    def test_waveform_must_match_the_completion_record(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            self.campaign(d)
+            self.assertEqual(collect(d)["points"]["nominal"]["status"], "pass")
+            done = d / "out/nominal/unit.json"
+            good = done.read_text()
+            for bad in [None, good.replace('"clock.raw": "', '"clock.raw": "0'),
+                        good.replace('"id": "nominal"', '"id": "other"'),
+                        good.replace('"deck_sha256": "', '"deck_sha256": "0')]:
+                done.unlink(missing_ok=True)
+                if bad:
+                    done.write_text(bad)
+                got = collect(d)["points"]["nominal"]
+                self.assertEqual(got["status"], "not scored", got)
+
+    def test_resumed_unit_without_provenance_is_not_scored(self):
+        job = {"worker_environment": {"pdk": {"stamp_text": f"store:{self.PIN}"}}}
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            report = self.campaign(d, ("nominal", "second"), "batch")
+            report["units"][1]["resumed"] = True
+            report["environment"] = {"remote": {"shards": [{"unit_ids": ["nominal"],
+                                                            "remote": job}]}}
+            (d / "report.json").write_text(json.dumps(report))
+            rows = collect(d)["points"]
+            self.assertEqual(rows["nominal"]["status"], "pass", rows)
+            self.assertEqual(rows["second"]["status"], "not scored")
+            self.assertEqual(exit_status(rows.values()), 2)
+
+    def test_total_capacity_refusal_is_recorded(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            report = self.campaign(d, backend="batch")
+            report["units"][0].update(exit_code=None, status="error", diagnostics=[
+                {"severity": "error", "code": "batch_no_capacity"}])
+            report["environment"] = {"remote": {"shards": [
+                {"unit_ids": ["nominal"], "remote": {"error": "no capacity"}}]}}
+            (d / "report.json").write_text(json.dumps(report))
+            rows = collect(d)["points"]
+            self.assertEqual(rows["nominal"]["reason"], "deck did not run: batch_no_capacity")
+            self.assertEqual(exit_status(rows.values()), 2)
 
 
 if __name__ == "__main__":

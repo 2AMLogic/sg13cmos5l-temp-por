@@ -2,7 +2,7 @@
 from array import array
 from bisect import bisect_left
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import combinations, pairwise
 import math
 import re
 from statistics import median
@@ -81,6 +81,98 @@ def currents(t, y, p1_rises):
     return result
 
 
+def overlap(t, y, level):
+    """Simultaneously high phases over the whole saved trace, not just at handovers.
+
+    Returns the longest interpolated overlap (s) of any phase pair, and whether
+    any actual solver point has two phases high.
+    """
+    sampled = any(sum(v >= level for v in values) > 1 for values in zip(*(y[n] for n in PHASES)))
+    longest = 0.0
+    for first, second in combinations(PHASES, 2):
+        run = 0.0
+        for i in range(1, len(t)):
+            lo, hi = 0.0, 1.0   # fraction of this interval with both phases high
+            for name in (first, second):
+                a, b = y[name][i-1], y[name][i]
+                if a < level and b < level:
+                    hi = lo
+                elif a < level:
+                    lo = max(lo, (level - a) / (b - a))
+                elif b < level:
+                    hi = min(hi, (level - a) / (b - a))
+            if hi <= lo:
+                run = 0.0
+                continue
+            piece = (hi - lo) * (t[i] - t[i-1])
+            run = run + piece if lo == 0 else piece
+            longest = max(longest, run)
+            if hi < 1:
+                run = 0.0
+    return longest, sampled
+
+
+def handovers(point, t, y, chop, edges):
+    """Every phase handover in the window as (time, new phase, fall, rise).
+
+    Returns (observed, None), or (None, reason) if the rotation is broken. A
+    handover cut by either end of the window is left out of the statistics.
+    """
+    level, slack = point.volts / 2, point.step_s
+    # One extrapolated period at each end catches edges beyond the outer chop rises.
+    clocks = [2*chop[0] - chop[1], *chop, 2*chop[-1] - chop[-2]]
+    interior = range(2, len(clocks) - 2)
+    ends = (0, 1, len(clocks) - 2, len(clocks) - 1)
+    observed, fall_offsets, rise_offsets, gaps = [], [], [], []
+    for k in (*interior, *ends):
+        clk = clocks[k]
+        left = max(t[0], (clocks[k-1] + clk)/2) if k else t[0]
+        right = min(t[-1], (clk + clocks[k+1])/2) if k + 1 < len(clocks) else t[-1]
+        if right <= left:
+            continue
+        transitions = sorted(((e, n) for n in PHASES for e in edges[n] if left < e.t <= right),
+                             key=lambda item: item[0].t)
+        fall = [(e, n) for e, n in transitions if not e.rising]
+        rise = [(e, n) for e, n in transitions if e.rising]
+        if k in interior:
+            outgoing = [n for n in PHASES if at(t, y[n], left) >= level]
+            incoming = [n for n in PHASES if at(t, y[n], right) >= level]
+            if len(outgoing) != 1 or len(incoming) != 1 or len(transitions) != 2:
+                return None, "missing one-hot state or extra phase transitions"
+        else:
+            if len(transitions) > 2 or len(fall) > 1 or len(rise) > 1:
+                return None, "extra phase transitions at window end"
+            if len(transitions) < 2:
+                # Accept a partial handover only if the window can have cut it.
+                if fall:
+                    cut = fall[0][0].t + max(gaps) + slack > t[-1]
+                elif rise:
+                    cut = rise[0][0].t - max(gaps) - slack < t[0]
+                else:
+                    cut = (k in (0, len(clocks) - 1)
+                           or clk + min(fall_offsets + rise_offsets) - slack < t[0]
+                           or clk + max(fall_offsets + rise_offsets) + slack > t[-1])
+                if not cut:
+                    return None, "missing handover at window end"
+                continue
+            outgoing, incoming = [n for _, n in fall], [n for _, n in rise]
+            if not fall or not rise:
+                return None, "wrong phase edges at handover"
+        old, new = PHASES.index(outgoing[0]), PHASES.index(incoming[0])
+        if new != (old+1) % 3:
+            return None, f"wrong phase order p{old+1} -> p{new+1}"
+        if (len(fall) != 1 or len(rise) != 1
+                or fall[0][1] != outgoing[0] or rise[0][1] != incoming[0]):
+            return None, "wrong phase edges at handover"
+        (down, _), (up, _) = fall[0], rise[0]
+        if k in interior:
+            fall_offsets.append(down.t - clk)
+            rise_offsets.append(up.t - clk)
+            gaps.append(abs(up.t - down.t))
+        observed.append((clk, new+1, down, up))
+    return sorted(observed, key=lambda item: item[0]), None
+
+
 def grade(point, y):
     t = y["time"]
     if (len(t) < 2 or any(len(v) != len(t) or not all(map(math.isfinite, v)) for v in y.values())
@@ -113,34 +205,25 @@ def grade(point, y):
     if any(bisect_left(osc, b) - bisect_left(osc, a) != 2 for a, b in pairwise(chop)):
         return {**result, "reason": "oscillator does not divide by two"}
 
-    # Each chop rise advances the one-hot phase. Inspect every phase crossing
-    # between the midpoints of the adjoining chop periods, including glitches.
-    sequence, gaps, clearance, upper = [], [], [], []
-    for prev, clk, nxt in zip(chop, chop[1:], chop[2:]):
-        left, right = (prev+clk)/2, (clk+nxt)/2
-        outgoing = [n for n in PHASES if at(t, y[n], left) >= point.volts/2]
-        incoming = [n for n in PHASES if at(t, y[n], right) >= point.volts/2]
-        transitions = [(n, e) for n in PHASES for e in edges[n] if left < e.t <= right]
-        if len(outgoing) != 1 or len(incoming) != 1 or len(transitions) != 2:
-            return {**result, "reason": "missing one-hot state or extra phase transitions"}
-        old, new = PHASES.index(outgoing[0]), PHASES.index(incoming[0])
-        if new != (old+1) % 3:
-            return {**result, "reason": f"wrong phase order p{old+1} -> p{new+1}"}
-        fall = [e for n, e in transitions if n == outgoing[0] and not e.rising]
-        rise = [e for n, e in transitions if n == incoming[0] and e.rising]
-        if len(fall) != 1 or len(rise) != 1:
-            return {**result, "reason": "wrong phase edges at handover"}
-        sequence.append(new+1)
-        gaps.append((rise[0].t - fall[0].t) * 1e9)
-        clearance.append((rise[0].lo - fall[0].hi) * 1e9)
-        upper.append((rise[0].hi - fall[0].lo) * 1e9)
+    # Each chop rise advances the one-hot phase.
+    worst, sampled = overlap(t, y, point.volts / 2)
+    result["worst_overlap_ns"] = worst * 1e9
+    if sampled:
+        result["nonoverlap"] = "overlap"
+    observed, broken = handovers(point, t, y, chop, edges)
+    if broken:
+        return {**result, "reason": broken}
+    sequence = [new for _, new, _, _ in observed]
+    gaps = [(rise.t - fall.t) * 1e9 for _, _, fall, rise in observed]
+    clearance = [(rise.lo - fall.hi) * 1e9 for _, _, fall, rise in observed]
+    upper = [(rise.hi - fall.lo) * 1e9 for _, _, fall, rise in observed]
     if len(set(sequence)) < 3:
         return {**result, "reason": "incomplete phase rotation"}
     result.update(status="pass", phase_order=sequence[:3], handovers=len(gaps),
-                  worst_overlap_ns=max(0.0, -min(gaps)), min_gap_ns=min(gaps), max_gap_ns=max(gaps),
+                  min_gap_ns=min(gaps), max_gap_ns=max(gaps),
                   min_bracket_gap_ns=min(clearance),
                   nonoverlap="resolved" if min(clearance) >= 0 else "unresolved")
-    if min(upper) < 0:
+    if sampled or min(upper) < 0:
         result.update(status="fail", nonoverlap="overlap", reason="overlapping phases at VDD/2")
     elif min(clearance) < 0:
         result.update(status="not scored", reason="unresolved phase handover at VDD/2")

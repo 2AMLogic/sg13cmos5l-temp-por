@@ -261,6 +261,8 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("| `wcs` | **12.013** / — / — |", fault)   # the same cell is a fault that never met its deadline
         self.assertNotIn("no k_C = 1.000 run", text)
         self.assertIn("- DUT `design/por_reset.spice`, SHA-256 `" + "0" * 64 + "`", text)
+        verified = sorted(u.uid for u, values in results.items() if values)
+        self.assertIn(f"<!-- reset-path-verified-units: {json.dumps(verified)} -->", text)
         self.assertIn("Revision" not in text and "54 / 68 / 82 aF/µm²", text)
         self.assertNotIn("nohys", text)
 
@@ -276,6 +278,51 @@ class ScorerTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     record.write_record(out, "x", "--subset-reason t")
             self.assertIn("deadbeef", str(caught.exception))
+
+    def test_each_batch_slice_requires_a_stamp_but_local_probes_can_omit_it(self):
+        pin = json.loads((SIM_DIR / "pdk.json").read_text())["source"]["commit"]
+        environment = {"remote": {"worker_environment": {"pdk": {"stamp_text": f"store:{pin}"}}}}
+        failed = {"id": run.unit("full", "tt", 27, 1.2).uid, "status": "error"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "campaign"
+            for name, backend, env in (("00", "batch", {}), ("01", "batch", environment),
+                                       ("02", "local-parallel", {})):
+                directory = out / "full" / name
+                directory.mkdir(parents=True)
+                (directory / "request.json").write_text("{}")
+                report = {"backend": backend, "environment": env, "units": [failed]}
+                (directory / "report.json").write_text(json.dumps(report))
+
+            destination = Path(tmp) / "reset-path"
+            with mock.patch.object(record, "HERE", destination):
+                with self.assertRaisesRegex(SystemExit, r"full/00.*worker PDK stamp"):
+                    record.write_record(out, "test", "test slices")
+                self.assertFalse((destination / "records").exists())
+
+                report_path = out / "full" / "00" / "report.json"
+                report = json.loads(report_path.read_text())
+                report["environment"] = environment
+                report_path.write_text(json.dumps(report))
+                record.write_record(out, "test", "test slices")
+                self.assertTrue((destination / "records" / "test.md").is_file())
+
+
+class CampaignSummaryTests(unittest.TestCase):
+    def test_note_reports_100us_paused_startup_at_nominal_and_scale_ends(self):
+        campaign = RESET_PATH / "records" / "20261229-045104-a2fad36.md"
+        note = SIM_DIR.parent / "design" / "por_reset-note.md"
+
+        def startup_counts(path):
+            counts = []
+            for line in path.read_text().splitlines():
+                cells = [cell.strip() for cell in line.strip("|").split("|")]
+                if cells[0] == "T8, 100 µs paused startup":
+                    counts.append(cells[1:4])  # Within, Outside, Unscored
+            return counts
+
+        expected = startup_counts(campaign)
+        self.assertEqual(len(expected), 2)
+        self.assertEqual(startup_counts(note), expected)
 
 
 if __name__ == "__main__":

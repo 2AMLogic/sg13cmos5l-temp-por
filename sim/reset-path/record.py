@@ -11,7 +11,9 @@ The scorer is `sim/reset-path/record.py` of 2AMLogic/sg13g2-temp-por at commit
 54c68c2dbed70464f5e2ceb7e510a4cddd760edf with the `nohys` control removed,
 "unscored" in place of "inconclusive", the `nocap` control judged on the
 issue's terms (released at the fall, asserted in the dip), and a capacitor
-scale section. Report defects in the scorer on that repository.
+scale section. This is the first CMOS5L campaign, so the sibling's comparison
+with earlier records is omitted. Each record retains its verified unit IDs
+for future comparisons. Report defects in the scorer on that repository.
 """
 
 from __future__ import annotations
@@ -41,30 +43,9 @@ RELEASE_STEPS = {"rel2": ("m_dip2_step",), "rel3": ("m_dip3_step",),
                  "rel4": ("m_4c_hold_step", "m_rel4_step")}
 #: The falling decision is interpolated on the sweep's 10 µs time step.
 FALL_STEP_V = run.QS_RATE * 10e-6
-DUT_SHA = re.compile(r"^- DUT `design/por_reset\.spice`, SHA-256 `([0-9a-f]{64})`\.$", re.MULTILINE)
-VERIFIED_UNITS = re.compile(r"^<!-- reset-path-verified-units: (\[.*\]) -->$", re.MULTILINE)
 LABEL = {True: "within", False: "outside", None: "unscored"}
 #: A control's verdict says whether it failed as a control must, not "within".
 CONTROL_LABEL = {True: "fails as required", False: "did not fail", None: "unscored"}
-
-
-def dut_sha(markdown_path: Path) -> str | None:
-    """The archived campaign's imported-netlist identity, if recorded."""
-    if markdown_path.is_file():
-        match = DUT_SHA.search(markdown_path.read_text())
-        if match:
-            return match[1]
-    return None
-
-
-def archived_passes(bundle: Path) -> dict[str, list[dict]]:
-    """Passing report entries from a campaign bundle, grouped by unit ID."""
-    passed = {}
-    for report in sorted(bundle.glob("*-report.json.gz")):
-        for entry in json.loads(gzip.decompress(report.read_bytes()))["units"]:
-            if entry["status"] == "pass":
-                passed.setdefault(entry["id"], []).append(entry)
-    return passed
 
 
 def verified_unit_line(ids: list[str]) -> str:
@@ -141,6 +122,8 @@ def collect(out_dir: Path) -> tuple[dict, dict, dict, dict, dict, dict]:
     an earlier slice stands; a unit that failed there is read again from a
     later slice that re-ran it."""
     units = run.units()
+    pin = json.loads((run.HERE.parent / "pdk.json").read_text())["source"]["commit"]
+    expected_stamp = f"store:{pin}"
     results = {u: {} for u in units}
     streams, unfinished, backends, jobs, aborted = {}, {}, {}, {}, {}
     for group in run.VARIANTS:
@@ -149,8 +132,14 @@ def collect(out_dir: Path) -> tuple[dict, dict, dict, dict, dict, dict]:
             if not path.is_file():
                 continue
             report = json.loads(path.read_text())
-            backends[group] = report.get("backend", "unknown")
-            jobs[job_label(out_dir, directory)] = job_facts(report)
+            backend = report.get("backend", "unknown")
+            label = job_label(out_dir, directory)
+            facts = job_facts(report)
+            stamp = facts["pdk_stamp"]
+            if (backend == "batch" or stamp is not None) and stamp != expected_stamp:
+                raise SystemExit(f"{label}: expected worker PDK stamp {expected_stamp}, got {stamp!r}")
+            backends[group] = backend
+            jobs[label] = facts
             by_id = {}
             for entry in report.get("units", []):
                 by_id.setdefault(entry["id"], []).append(entry)
@@ -954,11 +943,6 @@ def write_record(out_dir: Path, record_id: str, subset_reason: str | None = None
     if not out_dir.is_dir():
         raise SystemExit(f"campaign directory does not exist: {out_dir}")
     results, streams, unfinished, backends, jobs, aborted = collect(out_dir)
-    # The worker's own PDK stamp must name the pinned commit, or nothing is scored.
-    stamps = {facts.get("pdk_stamp") for facts in jobs.values()} - {None}
-    pin = json.loads((run.HERE.parent / "pdk.json").read_text())["source"]["commit"]
-    if stamps and stamps != {f"store:{pin}"}:
-        raise SystemExit(f"worker PDK stamps {sorted(stamps)} are not the pin {pin}")
     refusals = fleet_refusals(out_dir)
     ran = sum(bool(v) for v in results.values())
     failed = any(entry.get("status") in ("error", "timeout") for entry in unfinished.values())

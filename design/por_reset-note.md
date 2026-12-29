@@ -113,7 +113,19 @@ queued when the record was written.
 | T6, 3 µs fault at falling trip − 50 mV | 76 | 0 | 5 |
 | T6 / T7, step to 0.4 V: valid low within 3 µs and held | 32 | 49 | 0 |
 | T8, fast returns from both faults; 10 µs paused startup | 0 | 81 each | 0 |
+| T8, 100 µs paused startup | 0 | 1 | 80 |
 | T8, 12 V/s startup; 12 V/s recovery from 0.4 V | 0 | 0 | 81 each |
+
+| Proposed row, k_C = 0.794 and 1.206 (24 points combined) | Within | Outside | Unscored |
+|---|---:|---:|---:|
+| T3 rising trip (three benches), T4 sweep and hysteresis, T7 cold starts and no pull-up | 24 each | 0 | 0 |
+| T5, 1 µs dip to 0.60 V rejected | 23 | 1 | 0 |
+| T6, 3 µs fault at 0.60 V | 23 | 0 | 1 |
+| T6, 3 µs fault at falling trip − 50 mV | 22 | 0 | 2 |
+| T6 / T7, step to 0.4 V within 3 µs and held | 11 | 13 | 0 |
+| T8, fast returns from both faults and 10 µs paused startup | 0 | 24 each | 0 |
+| T8, 100 µs paused startup | 0 | 1 | 23 |
+| T8, 12 V/s startup and 12 V/s recovery from 0.4 V | 0 | 0 | 24 each |
 
 - The path behaves as it did on SG13G2, which is expected: the MOS and
   resistor libraries are the same files. `V_rise` is 0.9896 V at every point
@@ -135,3 +147,9 @@ queued when the record was written.
   released (margin +0.60 V at the fall) and asserted in the dip (−0.60 V).
 - T8's fast returns release early everywhere and the 10 µs paused startup
   releases before 1 µs everywhere, again as on SG13G2.
+- On the **100 µs paused startup**, two `res_bcs` points at 1.20 V release
+  before the proposed 1 µs minimum. The delay from the rising trip to leaving
+  0.20 V is −0.282 to 0.946 µs at −40 °C and nominal capacitance
+  (`full_res_bcs_m40_120`), and −0.289 to 0.939 µs at 27 °C and
+  `k_C` = 0.794 (`full_res_bcs_27_120_kc794`). The other 80 nominal
+  points and 23 scale-end points are unscored on this edge.

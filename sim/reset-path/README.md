@@ -19,13 +19,18 @@ sg13g2-temp-por at the same commit, changed only for this process (PDK wiring,
 DUT from `port.py`, the `k_C` axis, no `nohys`, and no fine 12 V/s return on
 the `nocap` control, which owes only the dip test). `record.py` is its
 scorer with "unscored" for "inconclusive", the control judged on the issue's
-terms and a capacitor-scale section. `harness/measurements.py` is a
-byte-identical copy from that commit. Report defects in the bench or scorer on
-that repository.
+terms and a capacitor-scale section. The 0.4 V step is scored against T6 and
+T7 together. This first CMOS5L campaign has no earlier record to compare
+with, so the port omits the sibling's cross-campaign coverage report. The
+record stores the verified unit IDs for future comparisons.
+`harness/measurements.py` is a byte-identical copy from that commit. Report
+defects in the bench or scorer on that repository.
 
 `records/` is append-only (`<ID>.md` plus `<ID>/{report,stdout}.json.gz`).
-The record refuses a worker PDK stamp other than the pin, and a deck whose
-regenerated hash differs from the one the fleet ran. `_build/` is scratch.
+Every batch report must carry the worker PDK stamp for the pinned commit.
+A local probe may omit the stamp. Any supplied stamp must match the pin.
+The recorder also checks each deck against the hash the fleet ran. `_build/`
+is scratch.
 
 Each deck sets `num_threads=1`; without it ngspice can be about 100 times
 slower on a loaded host. By default a `full` unit traces the 12 V/s return

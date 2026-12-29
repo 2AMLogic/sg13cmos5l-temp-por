@@ -37,9 +37,12 @@ and the on-die chopping clock. The complete macro still awaits integration.
 
 **Not being built yet:**
 
-- **The complete reset path and temperature circuit.** The [reset reference](sim/reset-ref/)
-  and [chopping clock](sim/clock-gen/) have standalone benches. The temperature
-  core has yet to run with the on-die clock.
+- **The complete reset path and temperature circuit.** The [reset reference](sim/reset-ref/),
+  [reset path](sim/reset-path/) and [chopping clock](sim/clock-gen/) have
+  standalone benches. The reset path is the SG13G2 netlist with MoM capacitors
+  in place of its MIM ones (issue #4), characterised against an ideal reference.
+  The temperature core has yet to run with the on-die clock. There is no layout,
+  and the circuits are SPICE netlists, not drawn in xschem.
 - **A digital temperature readout.** The first version has analog outputs only.
   `rtl/`, `flow/` and `verification/` are scaffold folders with no design in
   them, and no synthesized logic is planned.

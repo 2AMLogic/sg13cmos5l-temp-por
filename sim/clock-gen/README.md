@@ -67,11 +67,17 @@ python3 record.py _build/corners records/my-corner-run.json
 ```
 
 Batch submission for `slow-long` is blocked. The fleet's `simlong` image
-lacks the pinned `ihp-sg13cmos5l` PDK. To retry the four 100 ms solver
-variants on a local host with the pinned toolchain, run the following from
-`sim/clock-gen`. Each deck has a 7000 s timeout. Use the corresponding
-`fast-match` point for the 10 µs control with the same options and maximum
-step. Both groups still lack results.
+lacks the pinned `ihp-sg13cmos5l` PDK
+([klayout-tools#12105](https://github.com/2AMLogic/klayout-tools/issues/12105)).
+The intended route is the fleet: once that gap is closed, remove the guard in
+`campaign.py` and submit there.
+
+A local run of the four 100 ms solver variants is only for a dedicated
+simulation host with the pinned toolchain. Do **not** run it on a shared
+dispatch worker or crew host, including as a fallback after a batch refusal.
+From `sim/clock-gen`, use the commands below. Each deck has a 7000 s timeout.
+Use the corresponding `fast-match` point for the 10 µs control with the same
+options and maximum step. Both groups still lack results.
 
 ```sh
 python3 campaign.py slow-long _build/slow-long --backend local-parallel

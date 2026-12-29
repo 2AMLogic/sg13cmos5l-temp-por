@@ -108,9 +108,11 @@ def points(group):
 
 
 def build(group, directory, backend, name=None, timeout_s=None):
+    # Remove this guard once 2AMLogic/klayout-tools#12105 is closed and verified.
     if group == "slow-long" and backend == "batch":
-        raise SystemExit("slow-long batch blocked: simlong lacks ihp-sg13cmos5l. "
-                         "Use --backend local-parallel with the pinned PDK.")
+        raise SystemExit("slow-long batch blocked: simlong lacks ihp-sg13cmos5l "
+                         "(2AMLogic/klayout-tools#12105). A local run needs a dedicated "
+                         "simulation host, not a shared dispatch worker; see README.md.")
     selected = dict(points(group))
     if name is not None:
         if name not in selected:

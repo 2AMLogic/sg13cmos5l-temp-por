@@ -15,7 +15,9 @@ It loads chop and its complement with eight sets of switch gates, each
 phase with three sets, and includes all four complement inverters.
 
 The [loaded-clock record](records/20261229-loaded.md) gives measured frequencies,
-phase timing, current, ripple and completed controls.
+phase timing, current, ripple and completed controls. The
+[partial corner campaign](records/20261229-corners.md) adds 80 passing fleet
+points and states the chop range; 108 of the 189 points have not run.
 
 ## Capacitor sizing
 
@@ -66,7 +68,8 @@ for the swapped deck. For a saved waveform, `grade.py RECORD POINT WAVEFORM.raw.
 checks the recorded digest and regrades the signal. Its exit code is 1 for a
 wrong-phase waveform, including the deliberate control.
 
-The `corners` campaign has 189 points. The five MOS corners and the two
+The `corners` campaign has 189 points. The fleet backend splits them into
+7 jobs of at most 27 decks. The five MOS corners and the two
 resistor-only corners in `harness/corners.py` cross −40/27/125 °C,
 1.08/1.20/1.32 V and all three capacitor scales. Resistor corners exercise
 the library selection even though the DUT contains no resistor instance.

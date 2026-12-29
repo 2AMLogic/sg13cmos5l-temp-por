@@ -112,13 +112,16 @@ def build(group, directory, backend, name=None, timeout_s=None):
     for name, point in selected.items():
         path = Path("decks") / f"{name}.spice"
         (directory / path).write_text(deck(point, pdk, circuit.decode(), load.decode()))
-        timeout = 3300 if point.hold_s == 2e-3 else 600
+        # Fast-corner points need about 450 s on one core; leave room for slower workers.
+        timeout = 3300 if point.hold_s == 2e-3 else 1800
         entries.append({"id": name, "deck": str(path), "outputs": ["clock.raw"],
                         "timeout_s": timeout_s or timeout})
         manifest[name] = asdict(point)
     request = {"models": {"pdk": pdk.variant}, "decks": entries}
     if backend == "batch":
-        request["batch"] = {"job_timeout_s": 3500}
+        # Each job holds at most 27 decks (189 points make 7 jobs) on a 16-vCPU worker.
+        request["batch"] = {"job_timeout_s": 3500, "max_units_per_job": 27}
+        request["options"] = {"max_workers": 8}
     (directory / "request.json").write_text(json.dumps(request, indent=2) + "\n")
     (directory / "points.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (directory / "toolchain.json").write_text(json.dumps(

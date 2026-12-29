@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE))
 import check_import
 import grade
 from campaign import CIRCUIT, LOAD, Point, points
-from record import exit_status, grade_run
+from record import exit_status, grade_run, not_run, worker_pdk
 
 
 class ClockPort(unittest.TestCase):
@@ -38,6 +38,20 @@ class ClockPort(unittest.TestCase):
             self.assertEqual(verdict["status"], "pass" if name == "nominal" else "fail")
             if name == "swapped":
                 self.assertIn("wrong phase order", verdict["reason"])
+
+    def test_corner_record_extremes_replay(self):
+        folder = HERE / "records/20261229-corners"
+        record = json.loads((folder / "record.json").read_text())
+        status = [row["status"] for row in record["points"].values()]
+        self.assertEqual((status.count("pass"), status.count("not scored"),
+                          record["not_run"]["points"]), (80, 1, 108))
+        waveforms = sorted(folder.glob("*.raw.gz"))
+        self.assertEqual(len(waveforms), 2)
+        for path in waveforms:
+            row = record["points"][path.name.removesuffix(".raw.gz")]
+            raw = gzip.decompress(path.read_bytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"])
+            self.assertEqual(grade.grade(Point(**row["point"]), grade.read_raw(raw))["status"], "pass")
 
     def test_corner_grid(self):
         grid = dict(points("corners"))
@@ -101,6 +115,22 @@ class ClockGrader(unittest.TestCase):
             got = grade_run(self.point, Path(d) / "clock.raw", Path(d) / "stdout",
                             err, exit_code=0, timed_out=False)
             self.assertEqual(got["status"], "not scored")
+
+    def test_every_shard_that_ran_must_report_the_pinned_pdk(self):
+        job = {"worker_environment": {"pdk": {"stamp_text": "store:abc"}}}
+        units = {"a": {"exit_code": 0}, "b": {"exit_code": None}}
+        shards = [{"unit_ids": ["a"], "remote": job},
+                  {"unit_ids": ["b"], "remote": {"error": "no capacity"}}]
+        self.assertEqual(worker_pdk(job, units, "abc"), "store:abc")
+        self.assertEqual(worker_pdk({"shards": shards}, units, "abc"), "store:abc")
+        with self.assertRaises(ValueError):
+            worker_pdk({"shards": shards}, {**units, "b": {"exit_code": 0}}, "abc")
+
+    def test_a_deck_that_never_ran_says_why(self):
+        unit = {"exit_code": None, "status": "error",
+                "diagnostics": [{"severity": "error", "code": "batch_no_capacity"}]}
+        self.assertEqual(not_run(unit), "deck did not run: batch_no_capacity")
+        self.assertIsNone(not_run({"exit_code": 0}))
 
     def test_negative_control_gate(self):
         row = {"point": {"swap": True}, "status": "fail", "reason": "wrong phase order p1 -> p3"}

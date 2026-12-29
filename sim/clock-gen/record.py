@@ -32,19 +32,35 @@ def grade_run(point, raw, stdout, stderr, *, exit_code, timed_out):
     return grade(point, read_raw(raw.read_bytes()))
 
 
+def worker_pdk(remote, units, pin):
+    """The PDK stamp of every batch job that ran a deck. A split run has one per shard."""
+    ran = {name for name, unit in units.items() if unit.get("exit_code") is not None}
+    jobs = ([shard for shard in remote["shards"] if ran & set(shard["unit_ids"])]
+            if "shards" in remote else [{"remote": remote}])
+    stamps = {(((job.get("remote") or {}).get("worker_environment") or {}).get("pdk") or {})
+              .get("stamp_text") for job in jobs}
+    if stamps != {f"store:{pin}"}:
+        raise ValueError(f"worker PDK stamp differs from pinned commit: {sorted(map(str, stamps))}")
+    return f"store:{pin}"
+
+
+def not_run(unit):
+    """Why KLT never ran a deck (for example no fleet capacity), else None."""
+    if unit.get("exit_code") is None and not unit.get("timed_out"):
+        codes = [d["code"] for d in unit.get("diagnostics") or [] if d.get("severity") == "error"]
+        return f"deck did not run: {', '.join(codes) or unit.get('status')}"
+
+
 def collect(directory):
     report = json.loads((directory / "report.json").read_text())
     env = json.loads((directory / "toolchain.json").read_text())
+    units = {unit["id"]: unit for unit in report["units"]}
     pin = json.loads((SIM / "pdk.json").read_text())["source"]["commit"]
     if env["backend"] == "batch":
-        remote = report["environment"]["remote"]
-        env["worker_pdk"] = remote["worker_environment"]["pdk"]["stamp_text"]
-        if env["worker_pdk"] != f"store:{pin}":
-            raise ValueError("worker PDK stamp differs from pinned commit")
+        env["worker_pdk"] = worker_pdk(report["environment"]["remote"], units, pin)
     elif env["submitter_pdk"] != pin:
         raise ValueError("local PDK differs from pinned commit")
     env["klt"] = report["environment"].get("klt_version")
-    units = {unit["id"]: unit for unit in report["units"]}
     result = {}
     for name, fields in json.loads((directory / "points.json").read_text()).items():
         unit = units.get(name)
@@ -53,6 +69,8 @@ def collect(directory):
         row = {"point": fields, "deck_sha256": deck_hash}
         if not unit:
             verdict = unscored("missing unit")
+        elif not_run(unit):
+            verdict = unscored(not_run(unit))
         elif unit.get("deck_sha256") != deck_hash:
             verdict = unscored("executed deck does not match request")
         else:

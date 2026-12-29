@@ -1,0 +1,454 @@
+{
+  "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+  "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+  "solver": "method=gear maxord=1 rshunt=1e12 cshunt=1e-14 itl4=100 abstol=1e-9",
+  "pdk_commit": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+  "ngspice": "ngspice-47 : Circuit level simulation program",
+  "source_commit": "54c68c2dbed70464f5e2ceb7e510a4cddd760edf",
+  "runs": {
+    "budget": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "e45f59d1929b548baf0922c58c1174d0c70b0727033c24d309dd8b566c1e3e07"
+    },
+    "budget-long": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "2c7e66db0603a76961b0a167eb08b886eb9672cde3b0085d3a0c22063b5e1076"
+    },
+    "slow-device": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+        "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "e6c6979b3ca6232dd201b4700408520ae182696d9b8bc2bd4bfa228c6e2efe52"
+    },
+    "fast-device": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+        "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "5547946db6d05df91b938e79ec7dd6372cbcb8f2ec3537881f66b669e9e429dc"
+    },
+    "fast-device-long": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+        "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "dd0adcf15f63e2e0dfc688dcefde9ac94e71f1284196843fe92da001298205e1"
+    },
+    "control": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+        "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "78b28d3f4ae3d44ff26c843bee0a91b41ffaf7dcfb3d9a94a9c25b281f5fe57a"
+    },
+    "resolution": {
+      "environment": {
+        "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+        "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+        "backend": "local-parallel",
+        "circuit_sha256": "857d6f277495fa4f58abe1924f00989427802dcd4facd4f70fee01719b03dda5",
+        "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+        "klt": "0.9.2.dev111+g978f7464fae1"
+      },
+      "report_sha256": "06c1673956b9be9efa384395d2a848b84a9896aaea7cf6e47d3f505771f2c309"
+    }
+  },
+  "points": {
+    "nominal": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false
+      },
+      "deck_sha256": "8cb47da0a0f189b119ca666812e59ec24dc2c27f1e3b305e19f3c6c68e11827e",
+      "backend": "ngspice local",
+      "exit": 0,
+      "stdout_sha256": "0b831c1ed68de3a887960a057626423b94eec63db84104d8243815e53b543f2d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "pass",
+      "samples": 19369,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 202.32472938490253,
+      "supply_pp_uA": 305.4139134625748,
+      "rotations": 2,
+      "generator_mean_uA": 1.1079458525761667,
+      "supply_mean_uA": 1.1657237636547544,
+      "converged_1pct": true,
+      "osc_kHz": 407.0731553301625,
+      "chop_kHz": 203.5362099519208,
+      "phase_order": [
+        1,
+        2,
+        3
+      ],
+      "handovers": 18,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 2.081601740478757,
+      "max_gap_ns": 3.6153211264826086,
+      "min_bracket_gap_ns": 2.034143959826415,
+      "nonoverlap": "resolved",
+      "raw_sha256": "097c923a41d12fe57af7dec406dc501173512487ec15138a51b8b3c445dc519e"
+    },
+    "cold_fast": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.002,
+        "refined": false
+      },
+      "deck_sha256": "7f6b0af86f8a813ce5e549909f467ba43ed05318328be545902ac58b172f6a25",
+      "backend": "ngspice local",
+      "exit": 0,
+      "stdout_sha256": "e419603ac156d7bdd2a2fd1b0b633f0dcb778283b707c6d2e79b525b8472c5d3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "pass",
+      "samples": 20236,
+      "last_s": 0.00201,
+      "generator_pp_uA": 171.41120867308467,
+      "supply_pp_uA": 216.012169681699,
+      "rotations": 2,
+      "generator_mean_uA": 0.9261787357877462,
+      "supply_mean_uA": 0.9766817929161004,
+      "converged_1pct": true,
+      "osc_kHz": 426.02235493786463,
+      "chop_kHz": 213.01116095735537,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 19,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 2.4489895495641982,
+      "max_gap_ns": 4.066740687258541,
+      "min_bracket_gap_ns": 2.410211209216348,
+      "nonoverlap": "resolved",
+      "raw_sha256": "53c4ddcb72c07b4aee80180ae5718c91b6851f256ae5cff0a8ee63c330c4992c"
+    },
+    "cold_slow": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-07,
+        "swap": false,
+        "hold_s": 0.002,
+        "refined": false
+      },
+      "deck_sha256": "467e352c1462d05363706cd681f6d14e5e99d74ce246d3da04ba4874e51898e5",
+      "backend": "ngspice local",
+      "exit": 0,
+      "stdout_sha256": "fb59312af874629ec2cfbe4a415acdeab4f8f29b8c131eeac84e2b68667c556d",
+      "stderr_sha256": "82e28e7f7fddfc96ebcc12b85b9bf4757a010135e42d9f8576b9bf6725239582",
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0443309, timestep = 1.25e-19: trouble with node \"xdut.ro2\""
+    },
+    "budget_600s": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.002
+      },
+      "deck_sha256": "5bbdbc1dfe7c163ff646ac015cdaa164a7f2f0220f1c1c6c5b78d9f38e9056d8",
+      "engine": null,
+      "duration_s": 600.113,
+      "status": "not scored",
+      "reason": "simulator timeout",
+      "run": "budget"
+    },
+    "swapped_600s": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": true,
+        "hold_s": 0.002
+      },
+      "deck_sha256": "b0d762d65aa6ec08013a2a599952bed6c9870087f95214b389fbe13f33b529fb",
+      "engine": null,
+      "duration_s": 600.11,
+      "status": "not scored",
+      "reason": "simulator timeout",
+      "run": "budget"
+    },
+    "budget": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.002
+      },
+      "deck_sha256": "5bbdbc1dfe7c163ff646ac015cdaa164a7f2f0220f1c1c6c5b78d9f38e9056d8",
+      "engine": "47",
+      "duration_s": 1813.78,
+      "raw_sha256": "ff506111795b2ff5e4bd3b16c4ba82f8b80fb8f4541d4a06914275350ed1255d",
+      "status": "pass",
+      "samples": 19288,
+      "last_s": 0.00201,
+      "generator_pp_uA": 202.39278260075866,
+      "supply_pp_uA": 305.6231602010041,
+      "rotations": 2,
+      "generator_mean_uA": 1.107741993879892,
+      "supply_mean_uA": 1.1654612014802208,
+      "converged_1pct": true,
+      "osc_kHz": 407.07543774940115,
+      "chop_kHz": 203.53820315017856,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 18,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 2.0792600046240506,
+      "max_gap_ns": 3.6153953936537975,
+      "min_bracket_gap_ns": 2.025986784370479,
+      "nonoverlap": "resolved",
+      "run": "budget-long"
+    },
+    "swapped_2ms": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": true,
+        "hold_s": 0.002
+      },
+      "deck_sha256": "b0d762d65aa6ec08013a2a599952bed6c9870087f95214b389fbe13f33b529fb",
+      "engine": "47",
+      "duration_s": 1632.36,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.00168834, timestep = 1.25e-20: trouble with node \"xdut.ob1\"",
+      "run": "budget-long"
+    },
+    "ss_125c_1p08v_k1p206": {
+      "point": {
+        "corner": "ss",
+        "temp": 125,
+        "volts": 1.08,
+        "scale": 1.206,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.00025
+      },
+      "deck_sha256": "22574783de3f580b7cc1d51ee07e37360daab0c0c5688656e6e3962c097dcd14",
+      "engine": "47",
+      "duration_s": 193.594,
+      "raw_sha256": "cd34325496e6920da2fdb6ca7e94ecdea5797e1d2afa35cae73dfb9713b5b551",
+      "status": "pass",
+      "samples": 14185,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 95.42491377313146,
+      "supply_pp_uA": 162.15395947600456,
+      "rotations": 2,
+      "generator_mean_uA": 0.5651796698461492,
+      "supply_mean_uA": 0.5905871174503465,
+      "converged_1pct": true,
+      "osc_kHz": 201.2376046509397,
+      "chop_kHz": 100.61854659962167,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 8,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 3.164287285212057,
+      "max_gap_ns": 5.534102511103519,
+      "min_bracket_gap_ns": 3.1039427854156685,
+      "nonoverlap": "resolved",
+      "run": "slow-device"
+    },
+    "ff_m40c_1p32v_k0p794_600s": {
+      "point": {
+        "corner": "ff",
+        "temp": -40,
+        "volts": 1.32,
+        "scale": 0.794,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.00025
+      },
+      "deck_sha256": "730d3ba045c71d5d2fed7e2c6866044aee5c24453224e4fe2376cd1d8b2926e0",
+      "engine": null,
+      "duration_s": 600.029,
+      "status": "not scored",
+      "reason": "simulator timeout",
+      "run": "fast-device"
+    },
+    "ff_m40c_1p32v_k0p794": {
+      "point": {
+        "corner": "ff",
+        "temp": -40,
+        "volts": 1.32,
+        "scale": 0.794,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false
+      },
+      "deck_sha256": "730d3ba045c71d5d2fed7e2c6866044aee5c24453224e4fe2376cd1d8b2926e0",
+      "engine": "47",
+      "duration_s": 447.297,
+      "raw_sha256": "005bfc359e8dbc4bb4deb3ff74bd9b60d4269fb6ba77a8aad51b387048f36afc",
+      "status": "pass",
+      "samples": 34682,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 389.8994583924334,
+      "supply_pp_uA": 532.3279771483678,
+      "rotations": 2,
+      "generator_mean_uA": 2.189902778281391,
+      "supply_mean_uA": 2.3185293135780944,
+      "converged_1pct": true,
+      "osc_kHz": 750.5392969562101,
+      "chop_kHz": 375.2694915073885,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 36,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 1.3720507288910584,
+      "max_gap_ns": 2.447075680978017,
+      "min_bracket_gap_ns": 1.337798580328944,
+      "nonoverlap": "resolved",
+      "run": "fast-device-long"
+    },
+    "swapped": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": true,
+        "hold_s": 0.00025,
+        "refined": false
+      },
+      "deck_sha256": "21ea4c332504f5af36a6a24403a055d619033e5bd877d359526b8e4b8658df7b",
+      "engine": "47",
+      "duration_s": 198.627,
+      "raw_sha256": "5e3d7ce3219c3ab3e51ca9cf063c7be27fb79be4329b593c339ab13541aeb5cd",
+      "status": "fail",
+      "samples": 19359,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 202.22307895401335,
+      "supply_pp_uA": 305.41039363233836,
+      "rotations": 2,
+      "generator_mean_uA": 1.1077584279205632,
+      "supply_mean_uA": 1.1655598936499483,
+      "converged_1pct": true,
+      "osc_kHz": 407.0733515189891,
+      "chop_kHz": 203.53661783009179,
+      "reason": "wrong phase order p2 -> p1",
+      "run": "control"
+    },
+    "nominal_half": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 5e-09,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false
+      },
+      "deck_sha256": "7f562e7a59215d7bf3861fcc7f3b2e11d3a465d4d5ac16070a711bc5e00efa2b",
+      "engine": "47",
+      "duration_s": 183.634,
+      "raw_sha256": "a02f427dc324106367003b07c957fb8bad87dce551410246cb9041dacc36d991",
+      "status": "pass",
+      "samples": 28653,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 202.13875065906484,
+      "supply_pp_uA": 305.4116667533338,
+      "rotations": 2,
+      "generator_mean_uA": 1.1015605508435564,
+      "supply_mean_uA": 1.158925654710186,
+      "converged_1pct": true,
+      "osc_kHz": 405.4608196853553,
+      "chop_kHz": 202.73038874239157,
+      "phase_order": [
+        1,
+        2,
+        3
+      ],
+      "handovers": 18,
+      "worst_overlap_ns": 0.0,
+      "min_gap_ns": 2.0827596044310432,
+      "max_gap_ns": 3.6147205747019946,
+      "min_bracket_gap_ns": 2.041468472919897,
+      "nonoverlap": "resolved",
+      "run": "resolution"
+    }
+  },
+  "fleet_grid": {
+    "points_requested": 189,
+    "points_returned": 0,
+    "request_sha256": "c6e924cf60bfbf09302ff8c2a76a6baa91e1769e72d7123a3000a909e873c1d4",
+    "status": "not scored",
+    "reason": "Input upload failed: the batch-runner-submit profile could not be found."
+  }
+}

@@ -37,19 +37,20 @@ taped out, and nothing has been measured.
 
 **Not being built yet:**
 
-- **Everything in the circuit.** There is no schematic, no testbench and no
-  layout. The simulation harness is connected to the PDK and has one bring-up
-  run of three devices (`sim/smoke-devices/`); that is not a result about a
-  design.
+- **The reset path and temperature circuit.** There is no schematic or layout
+  of either. The only circuits are two SPICE candidates for the reset reference
+  (`design/por_ref_*.spice`), simulated in `sim/reset-ref/`.
 - **A digital temperature readout.** The first version has analog outputs only.
   `rtl/`, `flow/` and `verification/` are scaffold folders with no design in
   them, and no synthesized logic is planned.
 - **A second supervised rail (3.3 V).** It needs its own decision record.
 
 **Two known gaps.** SG13CMOS5L has no NPN transistor, so the reset reference of
-the SG13G2 sibling cannot be used and a new one has to be found (issue #3). The
-PDK also has no mismatch model for `pnpMPA`, the only bipolar device, so a 3σ
-temperature accuracy cannot be shown from the models alone (issue #5).
+the SG13G2 sibling cannot be used. A `pnpMPA` replacement is proposed in
+[DR-0002](spec/decision-records/DR-0002-reset-reference.md); it still needs a
+reference-ready qualifier before it can drive a reset. The PDK also has no
+mismatch model for `pnpMPA`, the only bipolar device, so a 3σ temperature
+accuracy cannot be shown from the models alone (issue #5).
 
 ## Built agent-native
 

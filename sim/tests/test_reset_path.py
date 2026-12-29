@@ -245,6 +245,20 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("| `res_bcs` | — / — / — | — / **2.000** / — | — / — / — |", text)
         self.assertIn("| `tt` | — / — / — | — / **2.000** / — | — / — / — |", text)
         self.assertIn("| `res_bcs` | — / — / — | — / 2.000 / — | — / — / — |", text)   # 0.60 V fault table, not bold
+        # A late step is outside and must not carry the bold that marks a step met.
+        late = run.unit("full", "wcs", -40, 1.08)
+        results[late] = dict(self.v, m_4c_t=self.entry["4c"] + 30e-6, m_4c_lo=0.0)
+        text = record.markdown(results, {}, {}, "t", subset_reason="t", netlist_sha="0" * 64)
+        step = text.split("### 0.4 V step", 1)[1].split("### ", 1)[0]
+        self.assertIn("| `wcs` | 40.012 / — / — |", step)            # late: not bold, not within
+        self.assertIn("| `tt` | — / — / — | — / **2.000** / — |", step)   # 2 µs and held: bold
+        self.assertIn("| T6, step to 0.4 V: valid low within 3 µs and held (T7) | 2 | 1 | 0 | 78 |", text)
+        # A step that asserts in time but does not hold is outside too.
+        unheld = dict(self.v, m_4c_max=0.3)
+        self.assertIs(record.step_timing_score(unheld, 1.2), False)
+        self.assertIs(record.step_timing_score(dict(self.v, m_4c_t=self.entry["4c"] + 2e-6), 1.2), True)
+        fault = text.split("### 0.60 V fault", 1)[1].split("### ", 1)[0]
+        self.assertIn("| `wcs` | **12.013** / — / — |", fault)   # the same cell is a fault that never met its deadline
         self.assertNotIn("no k_C = 1.000 run", text)
         self.assertIn("- DUT `design/por_reset.spice`, SHA-256 `" + "0" * 64 + "`", text)
         self.assertIn("Revision" not in text and "54 / 68 / 82 aF/µm²", text)

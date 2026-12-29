@@ -451,6 +451,16 @@ def step_score(v):
     return True if latched and held and resolved(v, "m_4c_hold_step") else None
 
 
+def step_timing_score(v, vc):
+    """The 0.4 V step against T6 and T7 together: valid low within 3 µs of
+    overdrive entry (fault_score on the step) and held from its first
+    assertion to the recovery (step_score). Either one failing is outside."""
+    deadline, held = fault_score(v, vc, "4c"), step_score(v)
+    if deadline is False or held is False:
+        return False
+    return True if deadline is True and held is True else None
+
+
 def hysteresis(v):
     if "vrise" in v and "m_vfall" in v:
         return v["vrise"] - v["m_vfall"]
@@ -515,7 +525,7 @@ def checks():
         ("T5, high through the 1 µs dip and 10 µs recovery", lambda v, vc: immunity_score(v)),
         ("T6, 3 µs fault at 0.60 V", lambda v, vc: fault_score(v, vc, "4b60")),
         ("T6, 3 µs fault at falling trip − 50 mV", lambda v, vc: fault_score(v, vc, "4bod")),
-        ("T6, step to 0.4 V asserts within 3 µs and holds (T7)", lambda v, vc: step_score(v)),
+        ("T6, step to 0.4 V: valid low within 3 µs and held (T7)", lambda v, vc: step_timing_score(v, vc)),
         ("T7, cold 100 µs ramp", lambda v, vc: cold_score(v, 1)),
         ("T7, cold 10 µs ramp", lambda v, vc: cold_score(v, 2)),
         ("T7, released high without pull-up", lambda v, vc: npu_score(v, vc)),
@@ -711,7 +721,7 @@ def grid_tables(results) -> list[str]:
     units = [(u, v) for u, v in results.items() if u.variant == "full" and u.kc == 1.0 and v]
     out = []
     for tag, name, score in (("4c", "0.4 V step: RST_N at 0.20 V from overdrive entry (µs); bold asserts within 3 µs and holds",
-                              lambda v, vc: step_score(v)),
+                              step_timing_score),
                              ("4b60", "0.60 V fault, assertion from overdrive entry (µs); bold misses the 3 µs deadline",
                               lambda v, vc: fault_score(v, vc, "4b60")),
                              ("4bod", "trip − 50 mV fault, assertion from overdrive entry (µs); bold misses the 3 µs deadline",
@@ -720,7 +730,9 @@ def grid_tables(results) -> list[str]:
         for u, v in units:
             delay, verdict = assertion_delay(v, u.vdd, tag), score(v, u.vdd)
             text = "—" if delay is None else f"{delay * 1e6:.3f}"
-            if verdict is False or (tag == "4c" and verdict is True):
+            # Bold is what the table title says: a step met, a fault missed.
+            bold = verdict is True if tag == "4c" else verdict is False
+            if bold:
                 text = f"**{text}**"
             elif verdict is None:
                 text = f"{text} (unscored)"
@@ -873,10 +885,11 @@ def markdown(results: dict, unfinished: dict, backends: dict, record_id: str,
         "or ineligible falling decision disables the latter fault. The delay starts on entry "
         "to overdrive. The pin must reach 0.20 V by the deadline and remain at or below "
         "0.20 V from the first assertion to the recovery edge.",
-        "- T6 / T7 on the step use the maximum pin voltage from the 4b deadline to the end of "
-        "the 100 µs hold at 0.4 V, and the cold starts the maximum throughout each 100 µs "
-        "pause at 0.4 V. The step must also stay at or below 0.20 V from its first "
-        "assertion to the recovery. Each 0.4 V hold counts "
+        "- The 0.4 V step is T6 and T7 together: valid low within 3 µs of overdrive entry "
+        "(scored like the faults above) and held from its first assertion to the recovery; "
+        "the maximum pin voltage is taken from the 4b deadline to the end of the 100 µs "
+        "hold at 0.4 V. The cold starts use the maximum throughout each 100 µs "
+        "pause at 0.4 V. Each 0.4 V hold counts "
         f"within only with a largest time step of at most {run.FINE_S*1e9:g} ns. The fourth dip uses "
         "that limit from 100 ns before the fall to 100 ns after its 12 V/s return ends. "
         "Observed misses count, and excursions shorter than the step can go undetected.",

@@ -40,7 +40,6 @@ CAPACITOR = "cap_cmomf"
 #: term; the values below were measured with the model, not from the formula.
 AREACAP_FF_UM2 = 1.287
 GLEAK_S = 1e-12            # cap_cmomf.va GLEAK: a 1 TΩ parallel leak, a model constant
-MIM_DENSITY_FF_UM2 = 1.5   # SG13G2 cap_carea at cap_typ (cornerCAP.lib)
 
 #: Every difference from the source: (name, upstream line, imported line,
 #: what was measured with each PDK's model at 27 °C, 1 kHz, 1.2 V).
@@ -131,7 +130,7 @@ def check() -> list[str]:
         if not any(a == d[1] and b == d[2] for a, b, _ in differences):
             problems.append(f"listed difference not found: {d[1]!r} -> {d[2]!r}")
     text = NETLIST.read_text()
-    if f"{SOURCE_COMMIT}" not in text or SOURCE_SHA256 not in text:
+    if SOURCE_COMMIT not in text or SOURCE_SHA256 not in text:
         problems.append(f"{rel(NETLIST)}: header must name the source "
                         "commit and its SHA-256")
     return problems

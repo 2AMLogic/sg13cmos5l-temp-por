@@ -218,6 +218,10 @@ def mc_section(stats: dict) -> list[str]:
            "(the screen depth of spec §2.6, not the N ≥ 300 full depth), each trimmed "
            "once at its own 27 °C, 1.20 V, where E is zero by definition. Die k uses seed "
            f"{c.MC_SEED0} + k at every temperature and supply.", "",
+           "N below that is a die whose unit, or trim unit, stopped in ngspice (mostly the "
+           "`pnpMPA` \"timestep too small\" abort) and was not retried, or a corner not run "
+           "(N = 0: the batch fleet refused it for capacity, or there was no time to submit "
+           "it). If stopping correlates with a die's mismatch, mean and σ are biased.", "",
            "`mean ± 3σ` of E in kelvin. A point is `within` only if both limits are inside "
            "±3 K (**proposed target**).", "",
            "| Corner | °C | VDD (V) | N | mean | σ | mean − 3σ | mean + 3σ | grade |",
@@ -263,7 +267,8 @@ def limit_section(stats: dict, points: dict) -> list[str]:
         for t in (-40, 27, 125):
             e = error_k(value(points, uid_at("controls", "tt", t, 1.2, tag)), trim, t)
             e0 = error_k(value(points, uid_at("corners", "tt", t, 1.2)), trim0, t)
-            sim[tag, t] = None if e is None or e0 is None else e - e0
+            # The source sits so that +1 mV lowers dVBE: negate to get K per mV of +delta.
+            sim[tag, t] = None if e is None or e0 is None else e0 - e
     for t in (-40, 125):
         out.append(f"| {t} | {per_mv(t)[0]:+.2f} | {fmt(sim['_dvbeconst', t])} | "
                    f"{fmt(sim['_dvbeptat', t])} |")
@@ -335,7 +340,8 @@ def control_section(points: dict) -> list[str]:
            + (f"difference {1e6 * (same[0] - same[1]):+.3f} µV."
               if None not in same else "not scored."),
            "", "Sensitivity to the ideal bias current (`tt`, 1.20 V, each trimmed at its own "
-           "27 °C):", "", "| I_bias (µA) | E at −40 °C (K) | E at 125 °C (K) | PTAT 27 °C (V) |",
+           "27 °C). The 125 °C error depends on it, so the figures above hold for the assumed "
+           "bias only:", "", "| I_bias (µA) | E at −40 °C (K) | E at 125 °C (K) | PTAT 27 °C (V) |",
            "|---|---|---|---|"]
     for label, group, tag, corner_ib in (("0.42", "controls", "_ibias042", 0),
                                          ("0.60", "corners", "", 0),
@@ -366,6 +372,35 @@ def capacitor_section() -> list[str]:
             "- `cap_cmomf` has no corner or mismatch variation and is marked in the PDK as not "
             "validated on silicon. Spec §2.2's capacitor scale k_C was not swept: the "
             "capacitors set settling and ripple, not the averaged DC value."]
+    return out
+
+
+def summary_section(points: dict, stats: dict) -> list[str]:
+    errs = corner_errors(points)
+    scored = {k: e for k, e in errs.items() if e is not None}
+    over = {k: e for k, e in scored.items() if abs(e) > BOUND_K}
+    out = ["## Summary", "",
+           f"- **Against the draft ±{BOUND_K:g} °C (spec T9, proposed target): "
+           f"{'miss' if over else 'not shown'}.** "
+           f"{len(over)} of {len(scored)} scored corner points are outside it, before any "
+           "mismatch."]
+    if over:
+        temps = sorted({k[1] for k in over})
+        worst = max(over, key=lambda k: abs(over[k]))
+        out.append(f"- Misses are at {', '.join(f'{t} °C' for t in temps)}; the worst is "
+                   f"{over[worst]:+.2f} K at `{worst[0]}`, {worst[1]} °C, {worst[2]:.2f} V.")
+    out.append("- 125 °C, 1.08 V (where the SG13G2 core was worst): "
+               + ", ".join(f"`{cn}` {fmt(errs[cn, 125, 1.08])} K" for cn in ("tt", "ss", "ff"))
+               + ". The SG13G2 note reads −4.9, −6.7 and −1.9 K (its bench differs: real "
+               "reference, `selft=0`).")
+    done = [k for k, st in stats.items() if st[0] == c.MC_DRAWS]
+    some = sorted({k[0] for k, st in stats.items() if st[2] is not None},
+                  key=c.CORNERS.index)
+    failing = [(extreme(st), k) for k, st in stats.items() if (extreme(st) or 0) > BOUND_K]
+    out.append(f"- Monte Carlo (no `pnpMPA` mismatch): results for {len(some)} of "
+               f"{len(c.CORNERS)} process corners ({', '.join(some) or 'none'}); "
+               f"{len(done)} of {len(stats)} points have all {c.MC_DRAWS} dies. "
+               f"{len(failing)} points exceed ±{BOUND_K:g} K at mean ± 3σ.")
     return out
 
 
@@ -416,7 +451,7 @@ def write_record() -> int:
            f"- Solver settings by attempt: "
            + "; ".join(f"{i}: `{o}`, step ≤ {s}" for i, (o, s) in enumerate(c.SOLVERS)) + ".",
            ""]
-    for section in (corner_section(points), mc_section(stats), limit_section(stats, points),
+    for section in (summary_section(points, stats), corner_section(points), mc_section(stats), limit_section(stats, points),
                     capacitor_section(), control_section(points)):
         md += section + [""]
     md += ["## Points not scored", ""]

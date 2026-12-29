@@ -40,3 +40,8 @@ so this is not a `harness` `testbench/` experiment. `records/` and
 Clocks and bias current are ideal, so the result does not depend on issues #3 or
 #6 and is not evidence for the macro. `por_vref`, which drives `nbias` in
 SG13G2, uses `npn13G2` and does not port.
+
+## Result
+
+Against the proposed ±3 °C (T9) the ported core **misses**, at 125 °C and, in
+`fs` at 1.08 V, also at −40 °C. See the summary at the top of the record.

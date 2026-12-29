@@ -38,8 +38,11 @@ taped out, and nothing has been measured.
 **Not being built yet:**
 
 - **The reset path and temperature circuit.** There is no schematic or layout
-  of either. The only circuits are two SPICE candidates for the reset reference
-  (`design/por_ref_*.spice`), simulated in `sim/reset-ref/`.
+  of either. The circuits are two SPICE candidates for the reset reference
+  (`design/por_ref_*.spice`), simulated in `sim/reset-ref/`, and the SG13G2
+  reset path taken as a netlist with MoM capacitors in place of its MIM ones
+  (`design/por_reset.spice`, issue #4), characterised in `sim/reset-path/`
+  against an ideal reference. Neither is drawn in xschem.
 - **A digital temperature readout.** The first version has analog outputs only.
   `rtl/`, `flow/` and `verification/` are scaffold folders with no design in
   them, and no synthesized logic is planned.

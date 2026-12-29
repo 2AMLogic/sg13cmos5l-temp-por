@@ -31,6 +31,21 @@ The smoke bench must fail on a section no library defines:
 python3 -m harness.cli run smoke-devices --corners control_bad_section --no-write   # exit 1
 ```
 
+The reset-path import must be the pinned SG13G2 netlist plus its two
+capacitor lines (no simulator or PDK needed; CI runs it):
+
+```sh
+python3 reset-path/port.py check   # exit 1 on any other difference
+```
+
+## Experiments
+
+| Directory | What it holds |
+|---|---|
+| `smoke-devices/` | One typical point of three PDK devices (`harness` experiment) |
+| `reset-ref/` | Reset-reference candidates, DC and transients (issue #3) |
+| `reset-path/` | The SG13G2 reset path with MoM capacitors: trips, dips, cold starts and the `nocap` control over MOS, resistor and `k_C` axes (issue #4) |
+
 ## Status of limits
 
 `limits.json` and `por-supply/limits.json` are **proposed placeholders carried

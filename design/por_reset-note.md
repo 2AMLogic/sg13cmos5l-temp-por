@@ -1,0 +1,101 @@
+# `por_reset` on IHP SG13CMOS5L: the SG13G2 reset path with MoM capacitors
+
+Issue #4. The reset path of [sg13g2-temp-por](https://github.com/2AMLogic/sg13g2-temp-por/blob/54c68c2dbed70464f5e2ceb7e510a4cddd760edf/design/por_reset-sizing.md)
+taken at commit `54c68c2dbed70464f5e2ceb7e510a4cddd760edf`, with its two MIM
+capacitors replaced by a capacitor that exists on this process. Nothing else
+in the circuit changed. The topology, the sizing and the SG13G2 measurements
+are in that sizing note; they are not repeated here. **No schematic exists
+here**: `design/por_reset.spice` is a netlist, not an xschem export, and the
+xschem symbols this PDK would need are not drawn.
+
+Results are in `sim/reset-path/records/` against **proposed** spec rows T3 to
+T8. No row is met or ratified, and no result below is a claim.
+
+## The import
+
+- Source: `design/por_reset.spice` of 2AMLogic/sg13g2-temp-por at `54c68c2`,
+  SHA-256 `975cc744d65ccdb9f72d39c63d6ada9a883ea4e7b8856830beade6223413780b`,
+  kept byte for byte as `design/upstream/por_reset-54c68c2.spice`.
+- Import: `design/por_reset.spice`. Two device lines differ, `XCF` and `XC2`.
+- Check: `python3 sim/reset-path/port.py check` exits 1 when any other device
+  line differs, when a line was added or removed, or when the upstream copy is
+  not at the pin. It needs neither a simulator nor a PDK, and CI runs it.
+- Fix defects of the shared circuit in sg13g2-temp-por, then move the pin.
+  At the pin, the CMOS5L tree takes `cornerMOSlv.lib`, `sg13g2_moslv_mod.lib`,
+  `sg13g2_moslv_parm.lib`, `cornerRES.lib` and `resistors_mod.lib` as links
+  into the SG13G2 tree, and the PSP103 Verilog-A source is a link as well;
+  only the OSDI binary is compiled per install, from that same source. The
+  models are therefore the same models, but SG13G2 results were taken on
+  PDK 0.3.0 with other resistor corner and model files, so they do not carry
+  over and every bench ran again here.
+
+## The capacitors
+
+SG13CMOS5L has no MIM capacitor: `cornerCAP.lib` offers `cap_cmomi` and
+`cap_cmomf`, both metal-oxide-metal on the Metal1 to Metal4 stack, both OSDI
+models without a characterised spread. The choice is **`cap_cmomf`**, the
+metal fringe (finger) capacitor with `mmin=1`, `mmax=4`:
+
+| | SG13G2 `cap_cmim` | Here `cap_cmomf` | Change |
+|---|---|---|---|
+| `XCF`, filter capacitor to `vss` | 45 µm square, 2025 µm², 3.0447 pF | 48.63 µm square, 2365 µm², 3.0436 pF | −0.04 % |
+| `XC2`, switched capacitor to `vdd` | 36 µm square, 1296 µm², 1.9498 pF | 38.92 µm square, 1515 µm², 1.9495 pF | −0.01 % |
+| Area, both | 3321 µm² | 3880 µm² | +16.8 % |
+| Leakage | none in the MIM model | 1 pS per instance, a fixed model constant | 2.4 pA at 1.2 V |
+
+- **Values** were read from each model (1 kHz, 27 °C, 1.2 V: `C = I / (ωV)`),
+  not from the wrapper's formula. The formula gives 1.287 fF/µm² for
+  Metal1 to Metal4 (`0.372 + 3 × 0.305`); the model adds a small perimeter
+  term (1.297 fF/µm² at 1 µm square). Both are simulation-derived, from a
+  3D field solver recalibration of the Magic generator; neither is silicon.
+- **Why the fringe capacitor.** It is two-terminal in the model as in the
+  symbol, with no substrate node. `cap_cmomi` is three-terminal and its
+  wrapper ties the substrate to global ground, which would hang a shunt on
+  `XC2`, a capacitor that sits between `vdd` and `c2` and is not
+  ground-referenced. `cap_cmomi` also carries a fitted RF equivalent circuit
+  the reset path has no use for. A MOS capacitor was not considered: whether
+  any MOSCAP device is usable in layout and LVS on this process has not been
+  checked, and its value depends on bias, which the issue asks to judge in
+  the circuit rather than by one number.
+- **Bias dependence.** `cap_cmomf` is linear: no voltage coefficient, no
+  temperature coefficient in the model. The SG13G2 MIM had `TC1 = 3.6e-6`,
+  which moved it by under 0.1 % over −40 to 125 °C. The circuit sees the same
+  capacitance at every bias; the issue's point about `XC2` sitting at a small
+  voltage when released is therefore moot for this device.
+- **Leakage** is `GLEAK = 1e-12 S` in `cap_cmomf.va`, "a 1 TΩ parallel leak"
+  the model carries so an otherwise unconnected instance does not make the
+  matrix singular. It is a solver concession, not process data, and nothing
+  is known about the real leakage of this stack. At 1.2 V it is 1.2 pA per
+  instance, 2.4 pA in all, against the 6.3 µA the path draws at `tt`, 27 °C.
+- **Area** is the drawn plate `w × l`, before spacing, contacts or dummies,
+  on the same basis as the SG13G2 note. The spec's 0.04 mm² budget (T11)
+  already held about 15,000 µm² for this path on SG13G2; the MoM pair adds
+  559 µm² of that.
+
+## The capacitor scale `k_C`
+
+The MoM models have no spread, so `cap_bcs` and `cap_wcs` are the nominal
+models under other names. The bench applies an explicit scale factor `k_C`
+to the width, and so the capacitance, of both instances:
+
+| `k_C` | Source |
+|---|---|
+| 0.794, 1.000, 1.206 | Spec section 2.2 (proposed): ±20.6 % about the target. **Located and confirmed**: SG13CMOS5L Process Specification Rev. 0.2, §3.7 *Parasitic Capacitances*, `CAMET1/2`, `CAMET2/3`, `CAMET3/4` area capacitance min 54, target 68, max 82 aF/µm² (`(68 − 54) / 68 = 20.6 %`). Plain interlevel metal capacitance is a stand-in for a MoM structure whose fringe dominates; it is the only public spread figure. |
+
+DR-0001 §6 recorded this figure as unverified; issue #4 was to source it or
+replace it. It is sourced above. The spec row is unchanged.
+
+## What the bench measures
+
+`sim/reset-path/` is the SG13G2 bench at the same commit, with its PDK
+wiring, the DUT from `port.py`, the `k_C` axis and no `nohys` control. Every
+unit starts from a discharged rail with an ideal 0.75 V reference, and runs
+the 12 V/s trip sweep with its bisection, four dips (the 1 µs dip to 0.60 V,
+3 µs faults at 0.60 V and at the sample's own falling trip − 50 mV, and the
+step to 0.4 V with a 12 V/s return), the two cold starts paused at 0.4 V, and
+the no-pull-up bench. The `nocap` control removes both capacitors and the
+switch and must fail the dip test from a released start.
+
+See the records for the results. Each point is within, outside or unscored
+against a proposed bound, and a miss (the 0.4 V step in particular, which
+missed at 60 of 99 points on SG13G2) is recorded, not moved.

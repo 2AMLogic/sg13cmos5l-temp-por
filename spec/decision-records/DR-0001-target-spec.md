@@ -121,7 +121,8 @@ by a record that proposes a number.
    interlevel metal capacitance in the process specification. This record could
    not locate the figure in the Rev. 0.2 text, so it is **unverified**. #4 must
    source it or replace it. MoM leakage is a fixed model constant (1e-12 S), not
-   process data.
+   process data. *Located by #4: Rev. 0.2 §3.7, CAMET1/2–3/4 area capacitance
+   54 / 68 / 82 aF/µm² (`design/por_reset-note.md`); the row is unchanged.*
 3. **Local `pnpMPA` mismatch** (spec T9). No model; T9 stays conditional.
 4. **Supply current** (§5).
 5. **Area.** SG13G2 pre-layout capacitor and device figures are already large

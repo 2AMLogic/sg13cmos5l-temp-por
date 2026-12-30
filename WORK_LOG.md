@@ -12,6 +12,7 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ### 2026-12-29
 
+- **PR #17**: sim: clock corner matrix, ff 125 C phase failure and 100 ms ramp variants
 - **Issue #4** (closed): Port the reset path from SG13G2 with capacitors that exist here
 - **PR #10**: Port the reset path from SG13G2 with MoM capacitors and record the campaign (#4)
 - **PR #12**: Port the on-die chopping clock to SG13CMOS5L and record partial corner and startup evidence (#6)

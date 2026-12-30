@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-29T12:37:39Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T07:11:54Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -25,7 +25,7 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#1**: Ratify the draft target specification through EE and market review *(held)*
-- **#6**: Port the on-die chopping clock from SG13G2 and check that it starts
+- **#6**: Port the on-die chopping clock from SG13G2 and check that it starts *(held)*
 
 ## Ready
 
@@ -43,8 +43,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#6**: Port the on-die chopping clock from SG13G2 and check that it starts
-- **#13**: Rerun the temperature-core Monte Carlo with bias-diode mismatch and record the §2.6 coverage
+_None._
 
 ## PRs Awaiting Review
 
@@ -63,12 +62,13 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#1**: Ratify the draft target specification through EE and market review *(curated)* *(held)*
-- **#6**: Port the on-die chopping clock from SG13G2 and check that it starts *(curated)*
-- **#13**: Rerun the temperature-core Monte Carlo with bias-diode mismatch and record the §2.6 coverage *(curated)*
+- **#6**: Port the on-die chopping clock from SG13G2 and check that it starts *(curated)* *(held)*
+- **#13**: Rerun the temperature-core Monte Carlo with bias-diode mismatch and record the §2.6 coverage *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
 - **#14**: Share KLT deck submission plumbing between simulation campaigns *(hermit)*
+- **#16**: Decide whether to remove the unused load_wrdata reader from the vendored simulation graders *(hermit)*
 
 ## Epics
 
@@ -82,11 +82,11 @@ _None._
 | Very important | 0 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 0 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 3 |
-| Architect / Hermit proposals | 1 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

@@ -6,14 +6,19 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import testutil
 from testutil import SIM_DIR
 
 from harness import cli, corners, klt_request, pdk, runner, testbench, toolchain
+
+(reset_ref,) = testutil.load_bench("reset-ref", "campaign")
 
 CONFIG = json.loads((SIM_DIR / "pdk.json").read_text())
 PIN = CONFIG["source"]["commit"]
@@ -150,6 +155,27 @@ class DeckRequestTests(unittest.TestCase):
                                       *common, *extra], popen.call_args.args[0])
                     self.assertEqual(str(d / "stdout.json"),
                                      popen.call_args.kwargs["stdout"].name)
+
+
+class ResetRefSubmitTests(unittest.TestCase):
+    def test_interrupted_wait_kills_and_reaps_the_job(self):
+        job = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(job.wait)
+        self.addCleanup(job.kill)
+        real_wait, calls = job.wait, []
+
+        def interrupted_once():
+            calls.append(None)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            return real_wait(timeout=10)
+
+        with mock.patch.object(job, "wait", interrupted_once), \
+                mock.patch.object(reset_ref, "build"), \
+                mock.patch.object(reset_ref, "submit_decks", return_value=job), \
+                self.assertRaises(KeyboardInterrupt):
+            reset_ref.submit(None, "batch")
+        self.assertIsNotNone(job.returncode)
 
 
 class DeckTests(unittest.TestCase):

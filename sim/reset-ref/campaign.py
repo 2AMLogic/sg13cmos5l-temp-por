@@ -156,7 +156,14 @@ def build(names: list[str] | None = None) -> Path:
 
 
 def submit(names: list[str] | None, backend: str) -> int:
-    return submit_decks(build(names), backend).wait()
+    job = submit_decks(build(names), backend)
+    try:
+        return job.wait()
+    except BaseException:
+        # an orphaned klt would still write _build/, over a later run's results
+        job.kill()
+        job.wait()
+        raise
 
 
 def main() -> int:

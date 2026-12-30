@@ -14,8 +14,6 @@ corners and measurements. Every unit is one transient from a discharged supply
 from __future__ import annotations
 
 import argparse
-import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -25,6 +23,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 
 from harness import corners as hc  # noqa: E402
+from harness.klt_request import submit_decks, write_decks  # noqa: E402
 from harness.pdk import find_pdk  # noqa: E402
 
 BUILD = HERE / "_build"
@@ -204,21 +203,7 @@ def build(name: str, members: list[Unit], attempt: int = 0) -> Path:
     for u in members:
         (directory / "decks" / f"{u.uid}.spice").write_text(deck(pdk, u, attempt))
         entries.append({"id": u.uid, "deck": f"decks/{u.uid}.spice", "timeout_s": 1500})
-    request = {"backend": "batch", "models": {"pdk": pdk.variant}, "decks": entries,
-               "batch": {"job_timeout_s": 3500}}
-    path = directory / "request.json"
-    path.write_text(json.dumps(request, indent=1) + "\n")
-    return path
-
-
-def submit(name: str, request: Path, backend: str = "batch") -> subprocess.Popen:
-    d = request.parent
-    cmd = ["klt", "sim", str(request), "--backend", backend, "-o", str(d / "out"),
-           "--report-out", str(d / "report.json"), "--format", "json"]
-    if backend == "batch":
-        cmd += ["--wait-for-capacity", "600"]
-    with open(d / "stdout.json", "w") as fh:
-        return subprocess.Popen(cmd, stdout=fh)
+    return write_decks(directory, pdk.variant, entries)
 
 
 RETRY_SCOPES = {"": ("corners", "controls"), "_mc": tuple(f"mc_{c}" for c in CORNERS)}
@@ -237,7 +222,7 @@ def retry(suffix: str) -> int:
             break
         if (BUILD / name / "report.json").is_file():
             continue
-        code = submit(name, build(name, lost, attempt)).wait()
+        code = submit_decks(build(name, lost, attempt)).wait()
         print(f"{name}: {len(lost)} unit(s), klt exit {code}")
         status = status or code
         points, _ = collect()
@@ -260,7 +245,7 @@ def main() -> int:
     if args.step == "build":
         print("\n".join(map(str, requests.values())))
         return 0
-    jobs = {g: submit(g, r) for g, r in requests.items()}
+    jobs = {g: submit_decks(r) for g, r in requests.items()}
     status = 0
     for group, job in jobs.items():
         code = job.wait()

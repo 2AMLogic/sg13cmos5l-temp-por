@@ -16,8 +16,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +24,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 
 from harness import corners as hc  # noqa: E402
+from harness.klt_request import submit_decks, write_decks  # noqa: E402
 from harness.pdk import find_pdk  # noqa: E402
 
 BUILD = HERE / "_build"
@@ -153,21 +152,11 @@ def build(names: list[str] | None = None) -> Path:
         (decks / f"{uid}.spice").write_text(compose(
             pdk, source, fragment(cand, control), analysis, meas, corner, temp, uid))
         entries.append({"id": uid, "deck": f"decks/{uid}.spice", "timeout_s": 600})
-    request = {"backend": "batch", "models": {"pdk": pdk.variant}, "decks": entries,
-               "batch": {"job_timeout_s": 3500}}
-    path = BUILD / "request.json"
-    path.write_text(json.dumps(request, indent=1) + "\n")
-    return path
+    return write_decks(BUILD, pdk.variant, entries)
 
 
 def submit(names: list[str] | None, backend: str) -> int:
-    path = build(names)
-    cmd = ["klt", "sim", str(path), "--backend", backend, "-o", str(BUILD / "out"),
-           "--report-out", str(BUILD / "report.json"), "--format", "json"]
-    if backend == "batch":
-        cmd += ["--wait-for-capacity", "600"]
-    with open(BUILD / "stdout.json", "w") as fh:
-        return subprocess.run(cmd, stdout=fh).returncode
+    return submit_decks(build(names), backend).wait()
 
 
 def main() -> int:

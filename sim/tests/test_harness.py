@@ -128,6 +128,30 @@ class GridTests(unittest.TestCase):
         self.assertIn("XM vgs", netlist)
 
 
+class DeckRequestTests(unittest.TestCase):
+    def test_request_and_job_outputs_share_one_directory(self):
+        decks = [{"id": "b", "deck": "decks/b.spice", "timeout_s": 7},
+                 {"id": "a", "deck": "decks/a.spice", "timeout_s": 9}]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            path = klt_request.write_decks(d, "v", decks)
+            self.assertEqual(d / "request.json", path)
+            self.assertEqual({"backend": "batch", "models": {"pdk": "v"}, "decks": decks,
+                              "batch": {"job_timeout_s": 3500}}, json.loads(path.read_text()))
+            common = ["-o", str(d / "out"), "--report-out", str(d / "report.json"),
+                      "--format", "json"]
+            for backend, extra in (("batch", ["--wait-for-capacity", "600"]), ("local", [])):
+                with self.subTest(backend), \
+                        mock.patch.object(klt_request.subprocess, "Popen") as popen:
+                    job = klt_request.submit_decks(path, backend)
+                    self.assertIs(popen.return_value, job)
+                    job.wait.assert_not_called()
+                    self.assertEqual(["klt", "sim", str(path), "--backend", backend,
+                                      *common, *extra], popen.call_args.args[0])
+                    self.assertEqual(str(d / "stdout.json"),
+                                     popen.call_args.kwargs["stdout"].name)
+
+
 class DeckTests(unittest.TestCase):
     def test_each_family_has_its_library_and_osdi_loads_in_control(self):
         tb = testbench.load(SIM_DIR / "smoke-devices")

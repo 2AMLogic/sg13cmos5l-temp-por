@@ -1,4 +1,9 @@
-"""A ``klt sim`` corner request for a testbench's PVT grid.
+"""``klt sim`` requests: a testbench's PVT grid, and a campaign's explicit decks.
+
+:func:`build` / :func:`write` make a corner request from a testbench.
+:func:`write_decks` / :func:`submit_decks` carry decks a campaign composed
+itself to one ``klt sim`` job; the campaign owns their content, order and
+per-deck timeouts, and decides when to wait for the job.
 
 Multi-point grids go to the simulation fleet, not to local ngspice jobs. The
 request carries the testbench fragment, one ``.lib`` section per device family
@@ -10,6 +15,7 @@ report is ``klt``'s own: it is not turned into a record under this harness.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from .corners import FAMILIES, Corner, supply_points
@@ -74,3 +80,23 @@ def write(tb: Testbench, pdk: Pdk, corners: list[Corner], outdir: str | Path) ->
     path = outdir / "request.json"
     path.write_text(json.dumps(request, indent=2) + "\n")
     return path
+
+
+def write_decks(directory: Path, variant: str, decks: list[dict]) -> Path:
+    """Write ``directory/request.json`` for ``decks`` (klt entries, paths relative to it)."""
+    request = {"backend": "batch", "models": {"pdk": variant}, "decks": decks,
+               "batch": {"job_timeout_s": 3500}}
+    path = directory / "request.json"
+    path.write_text(json.dumps(request, indent=1) + "\n")
+    return path
+
+
+def submit_decks(request: Path, backend: str = "batch") -> subprocess.Popen:
+    """Start ``klt sim`` on a deck request; artifacts, report and stdout land beside it."""
+    d = request.parent
+    cmd = ["klt", "sim", str(request), "--backend", backend, "-o", str(d / "out"),
+           "--report-out", str(d / "report.json"), "--format", "json"]
+    if backend == "batch":
+        cmd += ["--wait-for-capacity", "600"]
+    with open(d / "stdout.json", "w") as fh:
+        return subprocess.Popen(cmd, stdout=fh)

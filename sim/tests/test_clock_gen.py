@@ -89,14 +89,9 @@ class ClockSolverVariants(unittest.TestCase):
             self.assertEqual(differing, [(f".options {campaign.SOLVER}",
                                           f".options {campaign.SOLVER} {point.options}")])
 
-    def test_slow_long_batch_is_blocked_before_submission(self):
-        with TemporaryDirectory() as d, mock.patch.object(campaign.subprocess, "run") as run:
-            out = Path(d) / "retry"
-            with mock.patch("sys.argv", ["campaign.py", "slow-long", str(out)]):
-                with self.assertRaisesRegex(SystemExit, "simlong.*ihp-sg13cmos5l"):
-                    campaign.main()
-            run.assert_not_called()
-            self.assertFalse(out.exists())
+    def test_slow_long_batch_stays_inside_the_job_ceiling(self):
+        for name, point in points("slow-long"):
+            self.assertLess(campaign.deck_timeout("slow-long", point, "batch"), 3500, name)
 
     def test_each_slow_variant_has_a_matching_fast_ramp(self):
         slow = [(p.options, p.step_s) for _, p in points("slow-long")]

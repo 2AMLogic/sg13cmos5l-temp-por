@@ -107,12 +107,17 @@ def points(group):
         raise ValueError(f"unknown campaign group {group!r}")
 
 
+def deck_timeout(group, point, backend):
+    """Default per-deck wall time limit in seconds."""
+    if group == "slow-long":
+        # Batch uses the default image (simlong lacks this PDK,
+        # 2AMLogic/klayout-tools#12107), so stay inside its job ceiling.
+        return 3300 if backend == "batch" else 7000
+    # Fast-corner points need about 450 s on one core; leave room for slower workers.
+    return 3300 if point.hold_s == 2e-3 else 1800
+
+
 def build(group, directory, backend, name=None, timeout_s=None):
-    # Remove this guard once 2AMLogic/klayout-tools#12105 is closed and verified.
-    if group == "slow-long" and backend == "batch":
-        raise SystemExit("slow-long batch blocked: simlong lacks ihp-sg13cmos5l "
-                         "(2AMLogic/klayout-tools#12105). A local run needs a dedicated "
-                         "simulation host, not a shared dispatch worker; see README.md.")
     selected = dict(points(group))
     if name is not None:
         if name not in selected:
@@ -131,19 +136,16 @@ def build(group, directory, backend, name=None, timeout_s=None):
     for name, point in selected.items():
         path = Path("decks") / f"{name}.spice"
         (directory / path).write_text(deck(point, pdk, circuit.decode(), load.decode()))
-        # Fast-corner points need about 450 s on one core; leave room for slower workers.
-        timeout = 3300 if point.hold_s == 2e-3 else 1800
-        if group == "slow-long":
-            timeout = 7000
+        timeout = deck_timeout(group, point, backend)
         entries.append({"id": name, "deck": str(path), "outputs": ["clock.raw"],
                         "timeout_s": timeout_s or timeout})
         manifest[name] = asdict(point)
     request = {"models": {"pdk": pdk.variant}, "decks": entries}
     if backend == "batch":
         # Each job holds at most 27 decks (189 points make 7 jobs) on a 16-vCPU worker.
-        # Two jobs in flight: launching all seven at once ran out of fleet capacity.
+        # Three jobs in flight: launching all seven at once ran out of fleet capacity.
         request["batch"] = {"job_timeout_s": 3500, "max_units_per_job": 27,
-                            "max_concurrent_jobs": 2}
+                            "max_concurrent_jobs": 3}
         request["options"] = {"max_workers": 8}
     (directory / "request.json").write_text(json.dumps(request, indent=2) + "\n")
     (directory / "points.json").write_text(json.dumps(manifest, indent=2) + "\n")

@@ -10,6 +10,15 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ## Entries
 
+### 2026-12-31
+
+- **PR #21**: sim: port the 9 um phase-counter clock fix; 189/189 matrix points pass
+
+### 2026-12-30
+
+- **Issue #14** (closed): Share KLT deck submission plumbing between simulation campaigns
+- **PR #19**: sim: share KLT deck submission between reset-ref and temp-core campaigns
+
 ### 2026-12-29
 
 - **PR #17**: sim: clock corner matrix, ff 125 C phase failure and 100 ms ramp variants

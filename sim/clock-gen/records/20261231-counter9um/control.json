@@ -1,0 +1,86 @@
+{
+  "environment": {
+    "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+    "backend": "batch",
+    "circuit_sha256": "d72690518cfde348dae886929edd4dfca8f8706cd5c71fc1933bfb7c9bacb89c",
+    "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+    "klt": "0.10.0"
+  },
+  "report_sha256": "dfd3f6c6b5f37a81172a73a112dac77aa0b31a992afcc18ab1c98afb8dab6684",
+  "points": {
+    "nominal": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": ""
+      },
+      "deck_sha256": "882acdd466d8aed664d5d9fd2b1dc32c16417983ac6a93c4c41c5b0734e2ff0d",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 109.358,
+      "status": "pass",
+      "samples": 20263,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 202.9740975897196,
+      "supply_pp_uA": 269.13725207571724,
+      "rotations": 2,
+      "generator_mean_uA": 1.1644460778164414,
+      "supply_mean_uA": 1.222317947887879,
+      "converged_1pct": true,
+      "osc_kHz": 407.05037201968764,
+      "chop_kHz": 203.52509927959127,
+      "worst_overlap_ns": 0.0,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 20,
+      "min_gap_ns": 5.908272493292252,
+      "max_gap_ns": 7.382588387161047,
+      "min_bracket_gap_ns": 5.868587639961233,
+      "nonoverlap": "resolved",
+      "raw_sha256": "eedbc574b8a180c0e1114161f1bf75258f411555d872bdaf3a845f9dae5fcb36"
+    },
+    "swapped": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": true,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": ""
+      },
+      "deck_sha256": "b80a0b6f520aa73730e30fd18047dae55ad05140661a2fbc56f9d35459c93c91",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 109.518,
+      "status": "fail",
+      "samples": 20257,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 202.94230621451624,
+      "supply_pp_uA": 269.0034102192517,
+      "rotations": 2,
+      "generator_mean_uA": 1.164581878149859,
+      "supply_mean_uA": 1.2225397663351083,
+      "converged_1pct": true,
+      "osc_kHz": 407.05067105948433,
+      "chop_kHz": 203.52458976367834,
+      "worst_overlap_ns": 0.0,
+      "reason": "wrong phase order p2 -> p1",
+      "raw_sha256": "0614050870f193869669df22c630ac3cc73ce57dbc91656585e6fe2ffe839aa1"
+    }
+  }
+}

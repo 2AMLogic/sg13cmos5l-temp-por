@@ -1,0 +1,74 @@
+{
+  "environment": {
+    "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+    "backend": "batch",
+    "circuit_sha256": "d72690518cfde348dae886929edd4dfca8f8706cd5c71fc1933bfb7c9bacb89c",
+    "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+    "klt": "0.10.0"
+  },
+  "report_sha256": "75d24d0455e67bdce73233485114409bc456c558d7e13842c37f2e31d4e4d706",
+  "points": {
+    "cold_fast": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 1e-08,
+        "swap": false,
+        "hold_s": 0.002,
+        "refined": false,
+        "options": ""
+      },
+      "deck_sha256": "097c41133e0fbdc5145dc457b30bd48b818848bd5784549ba8a78bbb8808f1c9",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 927.894,
+      "status": "pass",
+      "samples": 20975,
+      "last_s": 0.00201,
+      "generator_pp_uA": 171.69136651896451,
+      "supply_pp_uA": 192.76670544862802,
+      "rotations": 2,
+      "generator_mean_uA": 0.9762753263274021,
+      "supply_mean_uA": 1.0269693479894713,
+      "converged_1pct": true,
+      "osc_kHz": 425.99363821771533,
+      "chop_kHz": 212.99720991088023,
+      "worst_overlap_ns": 0.0,
+      "phase_order": [
+        2,
+        3,
+        1
+      ],
+      "handovers": 21,
+      "min_gap_ns": 6.697419971044005,
+      "max_gap_ns": 8.246358390844726,
+      "min_bracket_gap_ns": 6.606933910992957,
+      "nonoverlap": "resolved",
+      "raw_sha256": "b36d2350d8b1084f1ae3b2ec3aa29c119ac6fc6d08de857637ebacac1a40be5d"
+    },
+    "cold_slow": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-07,
+        "swap": false,
+        "hold_s": 0.002,
+        "refined": false,
+        "options": ""
+      },
+      "deck_sha256": "402d4424b8e4f7e97e26df38c2aafe4e1c1e10466f09b793d6236363cd03bea8",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 467.081,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0417544, timestep = 1.25e-19: trouble with node \"xdut.oscb\""
+    }
+  }
+}

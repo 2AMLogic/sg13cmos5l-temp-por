@@ -1,0 +1,54 @@
+{
+  "environment": {
+    "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+    "backend": "batch",
+    "circuit_sha256": "d72690518cfde348dae886929edd4dfca8f8706cd5c71fc1933bfb7c9bacb89c",
+    "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+    "klt": "0.10.0"
+  },
+  "report_sha256": "d3817d42fd89207191c46326248e929157726336857f55e271eef4e0b87db752",
+  "points": {
+    "nominal_half": {
+      "point": {
+        "corner": "tt",
+        "temp": 25,
+        "volts": 1.2,
+        "scale": 1.0,
+        "ramp_s": 1e-05,
+        "step_s": 5e-09,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": ""
+      },
+      "deck_sha256": "797e0dab3a2c968d1c468e8494ab7f9a631c5f41eebabe57f1cc82a986f23201",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 102.074,
+      "status": "pass",
+      "samples": 29495,
+      "last_s": 0.00026000000000000003,
+      "generator_pp_uA": 203.0472433666915,
+      "supply_pp_uA": 269.66296779291514,
+      "rotations": 2,
+      "generator_mean_uA": 1.1582889659174507,
+      "supply_mean_uA": 1.2159015690392445,
+      "converged_1pct": true,
+      "osc_kHz": 405.4531296030722,
+      "chop_kHz": 202.72639955499463,
+      "worst_overlap_ns": 0.0,
+      "phase_order": [
+        3,
+        1,
+        2
+      ],
+      "handovers": 20,
+      "min_gap_ns": 5.900776270221804,
+      "max_gap_ns": 7.385401229161384,
+      "min_bracket_gap_ns": 5.863318831297133,
+      "nonoverlap": "resolved",
+      "raw_sha256": "92762e6b110aec8b2fd16e08aebc1fecd0558e585a791477e6c562d17768d39f"
+    }
+  }
+}

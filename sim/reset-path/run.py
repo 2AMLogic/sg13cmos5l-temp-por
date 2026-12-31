@@ -114,12 +114,10 @@ FINE_RETURN = os.environ.get("RESET_PATH_FINE_RETURN", "1") != "0"
 PAD_S = 100e-9              # dip window: 100 ns before the fall, 100 ns after the return
 NPU_HOLD_S = T_REL_MAX_S + 20e-6    # no-pull-up bench: past the release deadline
 
-PDK_DIR = "$PDK_ROOT/ihp-sg13cmos5l/libs.tech/ngspice"
-#: sim/pdk.json family_libs, by harness.corners.FAMILIES.
-FAMILY_LIBS = {"mos_lv": "cornerMOSlv.lib", "res": "cornerRES.lib",
-               "cap": "cornerCAP.lib", "pnp": "cornerPNP.lib"}
-#: sim/pdk.json osdi: the MoM models among them, loaded ahead of the first analysis.
-OSDI = ("psp103", "psp103_nqs", "r3_cmc", "mosvar", "cap_cmomi", "cap_cmomf")
+#: The committed PDK wiring, read without pdk.py so that no local installation
+#: or machine-local override reaches a deck; $PDK_ROOT stays literal.
+PDK = json.loads((ROOT / "sim" / "pdk.json").read_text())
+PDK_DIR = f"$PDK_ROOT/{PDK['default_variant']}"
 #: variant -> benches it runs
 VARIANTS = {"full": ("trips", "dips", "cold", "npu"),
             "nocap": ("dips",)}      # both MoM capacitors and the switch removed
@@ -608,7 +606,7 @@ def control(variant: str, vc: float) -> list[str]:
     # the first analysis (sim/harness/README.md, SG13CMOS5L wiring).
     lines = ["set num_threads=1", "set numdgt=12", "set measureprec=12", "let fault_bottom = -1"]
     lines += [f"let const.rec{i} = 0" for i in range(len(RECOVERY))]
-    lines += [f"pre_osdi {PDK_DIR}/osdi/{n}.osdi" for n in OSDI]
+    lines += [f"pre_osdi {PDK_DIR}/{module}" for module in PDK["osdi"]]
     benches = VARIANTS[variant]
     if "trips" in benches:
         lines += trips_script(vc)
@@ -629,7 +627,7 @@ def deck(u: Unit) -> str:
     sections = dict(zip(FAMILIES, corner.sections))
     lines = [f"* por_reset {u.uid}",
              f"* fine 12 V/s return trace: {'on' if FINE_RETURN and u.variant == 'full' else 'off'}"]
-    lines += [f".lib {PDK_DIR}/models/{lib} {sections[fam]}" for fam, lib in FAMILY_LIBS.items()]
+    lines += [f".lib {PDK_DIR}/{PDK['family_libs'][fam]} {sections[fam]}" for fam in FAMILIES]
     lines.append(f".temp {u.temp}")
     lines.append(body(u.variant, u.vdd, u.kc).rstrip("\n"))
     # Retain only the vectors used by measurements and diagnostics.
@@ -676,7 +674,7 @@ def write_campaign(directory: Path, members: list[Unit]) -> Path:
         (directory / "decks" / f"{u.uid}.spice").write_text(deck(u))
         entries.append({"id": u.uid, "deck": f"decks/{u.uid}.spice", "timeout_s": UNIT_TIMEOUT_S})
     request = directory / "request.json"
-    payload = {"models": {"pdk": "ihp-sg13cmos5l"}, "decks": entries, "options": {"max_workers": WORKERS}}
+    payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS}}
     request.write_text(json.dumps(payload, indent=1) + "\n")
     return request
 

@@ -23,6 +23,8 @@ terms and a capacitor-scale section. The 0.4 V step is scored against T6 and
 T7 together. This first CMOS5L campaign has no earlier record to compare
 with, so the port omits the sibling's cross-campaign coverage report. The
 record stores the verified unit IDs for future comparisons.
+The request's variant and the decks' library and OSDI cards are read from the
+committed `sim/pdk.json`; a local PDK override does not reach them.
 `harness/measurements.py` is a byte-identical copy from that commit. Report
 defects in the bench or scorer on that repository.
 

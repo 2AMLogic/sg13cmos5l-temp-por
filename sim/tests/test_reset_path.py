@@ -133,11 +133,14 @@ class GridTests(unittest.TestCase):
             with self.subTest(uid=u.uid):
                 text = run.deck(u)
                 corner = run.resolve_corners([u.corner])[0]
-                for family, lib in run.FAMILY_LIBS.items():
-                    section = dict(zip(run.FAMILIES, corner.sections))[family]
-                    self.assertIn(f".lib {run.PDK_DIR}/models/{lib} {section}", text)
-                for module in run.OSDI:
-                    self.assertIn(f"pre_osdi {run.PDK_DIR}/osdi/{module}.osdi", text)
+                pdk = json.loads((SIM_DIR / "pdk.json").read_text())
+                root = f"$PDK_ROOT/{pdk['default_variant']}"
+                cards = [ln.strip() for ln in text.splitlines()
+                         if ln.strip().startswith((".lib ", "pre_osdi "))]
+                self.assertEqual(cards, [
+                    f".lib {root}/{pdk['family_libs'][family]} {section}"
+                    for family, section in zip(run.FAMILIES, corner.sections)
+                ] + [f"pre_osdi {root}/{module}" for module in pdk["osdi"]])
                 self.assertNotIn(".ic ", text)
                 self.assertNotIn(".nodeset", text)
                 self.assertTrue(text.startswith(f"* por_reset {u.uid}\n"))
@@ -149,6 +152,12 @@ class GridTests(unittest.TestCase):
                 self.assertEqual("cap_cmomf w=" in text, u.variant != "nocap")   # the OSDI module loads either way
                 self.assertEqual("cap_cmim" in text, False)
                 self.assertIn(f"k_C {u.kc:g}", text)
+
+    def test_request_names_the_committed_variant(self):
+        variant = json.loads((SIM_DIR / "pdk.json").read_text())["default_variant"]
+        with tempfile.TemporaryDirectory() as tmp:
+            request = run.write_campaign(Path(tmp), [run.unit("full", "tt", 27, 1.2)])
+            self.assertEqual(json.loads(request.read_text())["models"], {"pdk": variant})
 
     def test_capacitor_scale_reaches_the_deck(self):
         for kc in run.KC_ENDS:

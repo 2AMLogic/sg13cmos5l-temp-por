@@ -1,0 +1,1 @@
+doAnalyses: TRAN:  Timestep too small; time = 0.0459499, timestep = 1.25e-19: trouble with node "xdut.ro2"

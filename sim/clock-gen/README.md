@@ -4,7 +4,8 @@
 inverters drive a divide-by-two latch and a three-phase divider. The first
 ring stage retains the source's intentional NMOS width asymmetry. There is
 no clock input. The upstream export and switch-gate bench are pinned to
-[`2AMLogic/sg13g2-temp-por@54c68c2`](https://github.com/2AMLogic/sg13g2-temp-por/tree/54c68c2dbed70464f5e2ceb7e510a4cddd760edf).
+[`2AMLogic/sg13g2-temp-por@378f33e`](https://github.com/2AMLogic/sg13g2-temp-por/tree/378f33ed8fcd086dd9e8121be932a0a563b7b85f).
+`core-load.spice` still matches the section at that revision.
 
 Run `python3 sim/clock-gen/check_import.py` to print the complete netlist diff.
 It reverses only the listed header, subcircuit parameter and 13 device edits,
@@ -14,30 +15,29 @@ load transistor in the pinned `sim/clock-gen/testbench/clock_gen_fast10us.spice`
 It loads chop and its complement with eight sets of switch gates, each
 phase with three sets, and includes all four complement inverters.
 
-The [loaded-clock record](records/20261229-loaded.md) gives measured frequencies,
-phase timing, current, ripple and completed controls. The
-[partial corner campaign](records/20261229-corners.md) adds 80 passing fleet
-points and states the chop range; 108 of the 189 points have not run.
-The [regrade note](records/20261229-regrade.md) limits what both records show:
-78 of the 80 corner passes were not checked at the ends of the saved window.
-The [corner matrix record](records/20261229-matrix.md) reruns five of the seven
-corners: 126 points pass, **all nine `ff` 125 °C points fail** phase order, and
-`ss` and `fs` are not scored.
+The [current record](records/20261231-counter9um.md) is for this circuit: all
+189 matrix points pass phase order without overlap, and the chop range is
+100.62–375.22 kHz, untested against the temperature core. **The 100 ms cold
+ramp is not scored.** Earlier records ([loaded](records/20261229-loaded.md),
+[partial corners](records/20261229-corners.md),
+[regrade](records/20261229-regrade.md), [matrix](records/20261229-matrix.md))
+describe the circuit with the smaller phase-counter capacitors.
 
 ## Capacitor sizing
 
 The Metal1–Metal4 `cap_cmomf` is a two-terminal fringe MoM. Its low-frequency
 model gives a linear load across the divider's full voltage swing. The PDK
 uses an OpenEMS-derived nominal density of 1.287 fF/µm² and a 1 TΩ leakage
-path across each device. The source ring and latch loads were about 235 fF
-and 30 fF respectively. [Pinned model and density formula](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/f7bca32694fe3d58be0cc7d9df4b9f5db7161a14/ihp-sg13cmos5l/libs.tech/ngspice/models/cap_cmomf.lib)
+path across each device. The source loads are about 235 fF on the ring, 30 fF on the
+divide-by-two and 120 fF on the six phase-storage nodes. [Pinned model and density formula](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/f7bca32694fe3d58be0cc7d9df4b9f5db7161a14/ihp-sg13cmos5l/libs.tech/ngspice/models/cap_cmomf.lib)
 
 | Nodes | Count | Nominal dimensions (µm) | Model C each (fF) | Plate area, group (µm²) |
 |---|---:|---:|---:|---:|
 | Ring, ro1–ro5 | 5 | 13.25 × 13.25 | 225.95 | 877.81 |
-| Divider, tm/ts and r1–r3 master/slave outputs | 8 | 5 × 5 | 32.18 | 200.00 |
+| Divide-by-two, tm/ts | 2 | 5 × 5 | 32.18 | 50.00 |
+| Phase storage, r1–r3 master/slave outputs | 6 | 10 × 10 | 128.70 | 600.00 |
 
-The total nominal plate area is 1,077.81 µm² before routing, spacing and
+The total nominal plate area is 1,527.81 µm² before routing, spacing and
 transistors. In sensitivity runs the subcircuit parameter `k_c` scales one
 model dimension, hence just the capacitance. The drawn area stays nominal.
 All 13 capacitors move together.
@@ -66,23 +66,20 @@ python3 campaign.py corners _build/corners
 python3 record.py _build/corners records/my-corner-run.json
 ```
 
-Batch submission for `slow-long` is blocked. The fleet's `simlong` image
-lacks the pinned `ihp-sg13cmos5l` PDK
-([klayout-tools#12105](https://github.com/2AMLogic/klayout-tools/issues/12105)).
-The intended route is the fleet: once that gap is closed, remove the guard in
-`campaign.py` and submit there.
-
-A local run of the four 100 ms solver variants is only for a dedicated
-simulation host with the pinned toolchain. Do **not** run it on a shared
-dispatch worker or crew host, including as a fallback after a batch refusal.
-From `sim/clock-gen`, use the commands below. Each deck has a 7000 s timeout.
-Use the corresponding `fast-match` point for the 10 µs control with the same
-options and maximum step. Both groups still lack results.
+The `slow-long` variants run on the fleet's default image with a 3300 s deck
+limit, inside its job ceiling. The long-running `simlong` image lacks the pinned
+PDK ([klayout-tools#12107](https://github.com/2AMLogic/klayout-tools/issues/12107)).
+On this circuit all four variants abort in the solver before the ramp ends.
 
 ```sh
-python3 campaign.py slow-long _build/slow-long --backend local-parallel
-python3 campaign.py fast-match _build/fast-match --backend local-parallel
+python3 campaign.py slow-long _build/slow-long
+python3 campaign.py fast-match _build/fast-match
 ```
+
+A `local-parallel` run of these is only for a dedicated simulation host with the
+pinned toolchain, never a shared dispatch worker or crew host.
+`fast-match` gives the 10 µs control with each variant's options and maximum
+step.
 
 Use `--point cold_slow` with `startup` to replay just the 100 ms deck.
 The collector exits 2 for unscored units and 1 for electrical failures or

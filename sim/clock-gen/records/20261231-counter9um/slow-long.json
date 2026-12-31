@@ -1,0 +1,93 @@
+{
+  "environment": {
+    "submitter_pdk": "f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+    "submitter_ngspice": "ngspice-47 : Circuit level simulation program",
+    "backend": "batch",
+    "circuit_sha256": "d72690518cfde348dae886929edd4dfca8f8706cd5c71fc1933bfb7c9bacb89c",
+    "load_sha256": "6052414890cdcd9ba3933ee623b3eca6713c91c0a4aab2a8946cf0e784ae85d8",
+    "klt": "0.10.0"
+  },
+  "report_sha256": "9e5d71d2ec6a8be42cfe4f90dc057c9651a90b42142cd065f4171795ffd5f772",
+  "points": {
+    "slow_long_klu": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-07,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": "klu"
+      },
+      "deck_sha256": "2bda6e527dfca4b2062c6c22174eb5cdac1a1b5482e700cef9f9c1ff803ead31",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 491.261,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0468577, timestep = 1.25e-19: trouble with node \"xdut.ob1\""
+    },
+    "slow_long_klu_chg": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-07,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": "klu chgtol=1e-17"
+      },
+      "deck_sha256": "24945aeb362d4537ebd167059b156ec36eaf0b6c2b8f5e544a8b5405cca69807",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 646.58,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0490692, timestep = 1.25e-19: trouble with node \"xdut.ro2\""
+    },
+    "slow_long_klu_chg_1us": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-06,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": "klu chgtol=1e-17"
+      },
+      "deck_sha256": "3caf8d2adc668de4f4d1f0729b13b477c4dd20f507c5f38906a31bbce01b3be6",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 30.965,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0345515, timestep = 1.25e-18: trouble with node \"xdut.ob1\""
+    },
+    "slow_long_klu_tr1": {
+      "point": {
+        "corner": "tt",
+        "temp": -40,
+        "volts": 1.08,
+        "scale": 1.0,
+        "ramp_s": 0.1,
+        "step_s": 1e-07,
+        "swap": false,
+        "hold_s": 0.00025,
+        "refined": false,
+        "options": "klu trtol=1 chgtol=1e-17"
+      },
+      "deck_sha256": "8a22b99bae6d99c9cd1b0e17562d33950d5a79a5a93704145f2e64d290ccc120",
+      "worker_pdk": "store:f7bca32694fe3d58be0cc7d9df4b9f5db7161a14",
+      "engine": "47",
+      "duration_s": 794.428,
+      "status": "not scored",
+      "reason": "doAnalyses: TRAN:  Timestep too small; time = 0.0459499, timestep = 1.25e-19: trouble with node \"xdut.ro2\""
+    }
+  }
+}

@@ -42,6 +42,25 @@ class ClockPort(unittest.TestCase):
             if name == "swapped":
                 self.assertIn("wrong phase order", verdict["reason"])
 
+    def test_counter9um_record_covers_the_matrix_and_replays(self):
+        folder = HERE / "records/20261231-counter9um"
+        record = json.loads((folder / "record.json").read_text())
+        rows = record["points"]
+        self.assertEqual(set(rows), {name for name, _ in points("corners")})
+        self.assertEqual({row["status"] for row in rows.values()}, {"pass"})
+        self.assertEqual(record["environment"]["circuit_sha256"],
+                         hashlib.sha256(CIRCUIT.read_bytes()).hexdigest())
+        for path in folder.glob("*.raw.gz"):
+            name = path.name.removesuffix(".raw.gz")
+            source = {"cold_fast": "startup", "nominal": "control",
+                      "swapped": "control"}.get(name)
+            row = (json.loads((folder / f"{source}.json").read_text())["points"]
+                   if source else rows)[name]
+            raw = gzip.decompress(path.read_bytes())
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["raw_sha256"], name)
+            verdict = grade.grade(Point(**row["point"]), grade.read_raw(raw))
+            self.assertEqual(verdict["status"], row["status"], name)
+
     def test_corner_record_extremes_replay(self):
         folder = HERE / "records/20261229-corners"
         record = json.loads((folder / "record.json").read_text())
@@ -89,14 +108,9 @@ class ClockSolverVariants(unittest.TestCase):
             self.assertEqual(differing, [(f".options {campaign.SOLVER}",
                                           f".options {campaign.SOLVER} {point.options}")])
 
-    def test_slow_long_batch_is_blocked_before_submission(self):
-        with TemporaryDirectory() as d, mock.patch.object(campaign.subprocess, "run") as run:
-            out = Path(d) / "retry"
-            with mock.patch("sys.argv", ["campaign.py", "slow-long", str(out)]):
-                with self.assertRaisesRegex(SystemExit, "simlong.*ihp-sg13cmos5l"):
-                    campaign.main()
-            run.assert_not_called()
-            self.assertFalse(out.exists())
+    def test_slow_long_batch_stays_inside_the_job_ceiling(self):
+        for name, point in points("slow-long"):
+            self.assertLess(campaign.deck_timeout("slow-long", point, "batch"), 3500, name)
 
     def test_each_slow_variant_has_a_matching_fast_ramp(self):
         slow = [(p.options, p.step_s) for _, p in points("slow-long")]

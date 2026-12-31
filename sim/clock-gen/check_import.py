@@ -5,21 +5,23 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PIN = "54c68c2dbed70464f5e2ceb7e510a4cddd760edf"
-UPSTREAM_SHA256 = "8090f9d106c6af738022a75f96004f247552805959f301750989267a535fae56"
+PIN = "378f33ed8fcd086dd9e8121be932a0a563b7b85f"
+UPSTREAM_SHA256 = "7d50aeb8b729d33fe0c411dfd72606c22ac9e0f279de3033f877a9c71edc8268"
 PORT_HEADER = f"* Port of 2AMLogic/sg13g2-temp-por design/clock_gen.spice @ {PIN}\n"
 SOURCE_HEADER = ('** klt-netlist-inputs: {"pdk_variant": "ihp-sg13g2", "rcfile": '
                  '"xschemrc", "xschem_version": "3.4.7"}\n** sch_path: design/clock_gen.sch\n')
 PORTS = ".subckt clock_gen vdd vss chop p1 p2 p3"
 RING = dict(zip(("XRC1", "XRC2", "XRC3", "XRC4", "XRC5"), ("ro2", "ro3", "ro4", "ro5", "ro1")))
-LATCH = {"XTMC": "tm", "XTSC": "ts", "XR1MC": "r1m", "XR2MC": "r2m", "XR3MC": "r3m",
-         "XR1SC": "r1q", "XR2SC": "r2q", "XR3SC": "r3q"}
+TOGGLE = {"XTMC": "tm", "XTSC": "ts"}
+HOLD = {"XR1MC": "r1m", "XR2MC": "r2m", "XR3MC": "r3m",
+        "XR1SC": "r1q", "XR2SC": "r2q", "XR3SC": "r3q"}
 
 
 def original(port: str) -> str:
     """Undo only the listed, exact replacements; authenticate everything else by hash."""
     edits = [(PORT_HEADER, SOURCE_HEADER), (PORTS + " params: k_c=1\n", PORTS + "\n")]
-    for devices, size, old in [(RING, "13.25u", "12.5e-6"), (LATCH, "5u", "4.5e-6")]:
+    for devices, size, old in [(RING, "13.25u", "12.5e-6"), (TOGGLE, "5u", "4.5e-6"),
+                               (HOLD, "10u", "9e-6")]:
         for name, node in devices.items():
             prefix = f"{name} {node} vss "
             edits.append((prefix + f"cap_cmomf w={{{size}*k_c}} l={size} mmin=1 mmax=4\n",

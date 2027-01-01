@@ -48,7 +48,7 @@ CORNERS = ("tt", "ss", "ff", "sf", "fs", "res_bcs", "res_wcs", "pnp_bcs", "pnp_w
            "bcs", "wcs")
 TEMPS = (-40, 27, 125)
 VDD_V = 1.2                 # every waveform goes to 1.2 V (issue #25)
-KC = 1.0                    # capacitor scale: nominal only, on XCF, XC2 and the timer's XCD
+KC = 1.0                    # capacitor scale: nominal only (XCF, XC2; the qualifier's are unscaled)
 #: variant -> benches. `bypass` owes only the two starts.
 VARIANTS = {"loaded": ("trips", "fast", "dips"), "bypass": ("trips", "fast")}
 CONTROL_VARIANTS = ("bypass",)

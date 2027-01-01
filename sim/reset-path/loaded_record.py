@@ -456,7 +456,8 @@ def markdown(results, unfinished, jobs, aborted, record_id, subset_reason=None) 
         f"{loaded.CONTROL_TEMP} °C, {sum(u.variant == 'bypass' for u in results)} units. Sections "
         "of `cornerMOSlv.lib`, `cornerRES.lib`, `cornerPNP.lib` and `cornerCAP.lib` (`cap_typ`).",
         f"- Supply: every waveform ends at {loaded.VDD_V:g} V from an ideal source; 1.08 and 1.32 V were not run.",
-        f"- Capacitor scale k_C = {loaded.KC:g} only, on `XCF`, `XC2` and the timer's `XCD`.",
+        f"- Capacitor scale k_C = {loaded.KC:g} only: `XCF` and `XC2` at their committed size. The "
+        "qualifier's `XCD` and `XCH` are at their committed size too, and the bench has no scale for them.",
         "- Load: 10 pF to ground and 100 kΩ to the supply on `RST_N`. Nothing loads `vref` but the "
         "qualifier and the comparator.",
         "- Every transient starts discharged (`uic`); no `.ic`, no `.nodeset`.",

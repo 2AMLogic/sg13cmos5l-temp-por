@@ -372,7 +372,8 @@ def t8_bounds(v, vc, tag):
 def t8_score(v, vc, tag):
     """T8 from the rising trip to released high, for both limits
     (spec/target-spec.md, T8). record.py reads the 1 µs floor where the pin
-    leaves 0.20 V, so released high stands in for that event here. Leaving
+    leaves 0.20 V (the sibling's spec has the release *begin* after 1 µs), so
+    released high stands in for that event here. Leaving
     valid low early is `excursion_score`'s and the tables' business."""
     view = t8_view(v, tag)
     view.pop(f"m_{tag}_low_again", None)

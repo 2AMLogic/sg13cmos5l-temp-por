@@ -66,8 +66,8 @@ python3 reset-path/loaded.py collect _build/fine-N            # its finished job
 - T8 runs from the rising trip to **released high** for both limits
   (`spec/target-spec.md`, T8). On the W-slow start a second trace steps 10 ns
   around the release and the bisection continues to 10.7 µV, since 2.7 mV is
-  228 µs at 12 V/s. `record.py`, the sibling's scorer, still reads the 1 µs
-  floor where the pin leaves 0.20 V.
+  228 µs at 12 V/s. `record.py` is the sibling's scorer and reads the 1 µs
+  floor where the pin leaves 0.20 V, as that repository's row 4d words it.
 - The `bypass` control passes only on a comparator or pin measured high on the
   way up with `VDD` below 0.92 V, 0.4 V included.
 - Records `20270101-162753-49e5cf0` and `20270101-164614-fd7c928` predate these

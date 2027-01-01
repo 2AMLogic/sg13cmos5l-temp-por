@@ -42,9 +42,9 @@ and the on-die chopping clock. The complete macro still awaits integration.
   standalone benches. The reset path is the SG13G2 netlist with MoM capacitors
   in place of its MIM ones (issue #4), characterised against an ideal reference.
   A reference-ready qualifier, a rescaled divider and a bench that runs the
-  path on the `pnpMPA` reference exist (issue #25), but only single points
-  have run, on one host, and they show misses; the corner campaign has no
-  result yet. See [DR-0003](spec/decision-records/DR-0003-reference-ready-qualifier.md), section 7.
+  path on the `pnpMPA` reference exist (issue #25). 11 of its 33 corner and
+  temperature points have run, and they show misses, one of them a reset
+  released under 0.92 V. See [DR-0003](spec/decision-records/DR-0003-reference-ready-qualifier.md), section 7.
   The temperature core has yet to run with the on-die clock. There is no layout,
   and the circuits are SPICE netlists, not drawn in xschem.
 - **A digital temperature readout.** The first version has analog outputs only.
@@ -57,8 +57,8 @@ the SG13G2 sibling cannot be used. A `pnpMPA` replacement is proposed in
 [DR-0002](spec/decision-records/DR-0002-reset-reference.md). A reference-ready
 qualifier for it is proposed in
 [DR-0003](spec/decision-records/DR-0003-reference-ready-qualifier.md); at the
-one point measured it misses its own checks and does not assert the reset in
-a 3 µs supply fault, so the reference cannot drive a reset yet. The PDK also has no
+points measured it misses its own checks, misses 3 µs supply faults and at one
+corner releases the reset early, so the reference cannot drive a reset yet. The PDK also has no
 mismatch model for `pnpMPA`, the only bipolar device, so a 3σ temperature
 accuracy cannot be shown from the models alone (issue #5).
 

@@ -267,6 +267,55 @@ single-corner runs on this host. None of those runs is evidence.
 
 ## 7. Evidence
 
+### 7.1 Fleet record `20270101-164614-fd7c928`
+
+**Partial: 10 of 33 qualified points and 4 of 11 controls**, from three of seven fleet jobs (the other four never launched for capacity). The corners that ran are `pnp_bcs`, `pnp_wcs`, `bcs` and `wcs`; three units at −40 °C exited non-zero and are unscored. No MOS-only or resistor-only corner ran on the fleet, so R2 at `ss` and `fs`, −40 °C is still unmeasured.
+
+What it shows, worst first:
+
+- **The reset was released under 0.92 V with the qualifier active.** At `wcs`, 27 °C the comparator reads good and the pin releases at 0.8963 V on the 12 V/s start, at the instant `ready` rises (0.8962 V). The bisected rising trip is 0.895 to 0.898 V (T3 outside) and the hysteresis 8 to 11 mV (T4 outside). At `wcs`, 125 °C the trip bisected on the 10 µs edge is 0.887 to 0.890 V (T3 outside) against 0.953 V on the slow ramp. At `pnp_bcs`, −40 °C the bisected trip is 0.920 to 0.923 V, across the bound (unscored), with 10 to 13 mV of hysteresis (outside). In each case the release level is the `ready` threshold, not the divider's trip. A cause was not tested: the likely one is that closing the gate disturbs the comparator, and once the supply is above the falling trip the comparator's own hysteresis keeps the "good".
+- **The settle timer did not cover the fast edge at `bcs`, 27 °C.** `ready` rose 10.2 µs into the edge with `vref` 45 % low, and the comparator read good with it 32 % low (three comparator transitions). The pin left 0.20 V at 10.5 µs with `vref` in band, at the full supply. This is the one low-side miss of R4; the other nine are high only.
+- **Supply faults are missed.** `RST_N` does not assert in the 3 µs fault at V_fall − 50 mV at 9 of 10 points (one unscored), nor in the 3 µs fault at 0.60 V at the four 27 °C points. The step to 0.4 V asserts within 3 µs at 2 of 10.
+- R1 is within at 3 points and outside at 7; R2 is within at all 10.
+- **Control.** All four verified controls fail as required: with the gate bypassed the comparator and the pin are high with the supply at 0.40 V. The same point with the qualifier is clean at `pnp_bcs` and `bcs`, −40 °C; the other two twins did not run or exited non-zero.
+
+Counts over the 33 qualified points, copied from [the record](../../sim/reset-path/records/20270101-164614-fd7c928.md), which has every point, waveform and transition:
+
+| Check (proposed) | Within | Outside | Unscored | No verified run |
+|---|---:|---:|---:|---:|
+| R1, `ready` low below 0.86 V (W-slow round trip) | 3 | 7 | 0 | 23 |
+| R2, `ready` high from 0.955 V (W-slow round trip) | 10 | 0 | 0 | 23 |
+| R3, A in its own band at ready, decision and release (W-slow) | 5 | 5 | 0 | 23 |
+| R3, lowest `vref` while `ready` is high is in band (W-slow round trip) | 9 | 1 | 0 | 23 |
+| R4, A in its own band at ready, decision and release (W-fast) | 0 | 10 | 0 | 23 |
+| R4, A in band at decision and release, return from 0.60 V | 0 | 6 | 4 | 23 |
+| R4, A in band at decision and release, return from V_fall − 50 mV | 0 | 0 | 10 | 23 |
+| R4, low side only: A not under its band at decision and release (W-fast) | 9 | 1 | 0 | 23 |
+| R4, low side only, return from 0.60 V | 6 | 0 | 4 | 23 |
+| R4, low side only, return from V_fall − 50 mV | 0 | 0 | 10 | 23 |
+| R5, no release below 0.92 V, W-slow start | 9 | 1 | 0 | 23 |
+| R5, no release below 0.92 V, W-fast start | 10 | 0 | 0 | 23 |
+| R5, comparator not good below 0.92 V, W-slow start | 9 | 1 | 0 | 23 |
+| R5, comparator and pin never high below 0.77 V on the W-slow round trip | 10 | 0 | 0 | 23 |
+| R5, expected transition counts on every waveform | 1 | 9 | 0 | 23 |
+| T3, bisected rising trip, W-slow, 0.92 to 1.06 V | 8 | 1 | 1 | 23 |
+| T3, bisected rising trip, W-fast, 0.92 to 1.06 V | 9 | 1 | 0 | 23 |
+| T4, one release and one assertion on the 12 V/s round trip | 10 | 0 | 0 | 23 |
+| T4, paired hysteresis, 50 to 150 mV | 8 | 2 | 0 | 23 |
+| T5, high through the 1 µs dip to 0.60 V (reported, not a row of this issue) | 9 | 1 | 0 | 23 |
+| T6, 3 µs fault at 0.60 V (reported) | 6 | 4 | 0 | 23 |
+| T6, 3 µs fault at V_fall − 50 mV (reported) | 0 | 9 | 1 | 23 |
+| T6 / T7, step to 0.4 V (reported) | 2 | 8 | 0 | 23 |
+| T8, W-slow start | 0 | 2 | 8 | 23 |
+| T8, W-fast start | 10 | 0 | 0 | 23 |
+| T8, return from 0.60 V, 3 µs | 0 | 6 | 4 | 23 |
+| T8, return from V_fall − 50 mV | 0 | 0 | 10 | 23 |
+| T8, 12 V/s return from 0.4 V | 0 | 1 | 9 | 23 |
+
+### 7.2 The first record, two units run on the worker host
+
+Written before 7.1 existed and kept as written; where it says nothing else ran, 7.1 now says what did.
+
 **One point of 33, and it is not a campaign.** Record
 [`20270101-162753-49e5cf0`](../../sim/reset-path/records/20270101-162753-49e5cf0.md) holds the units that ran on
 this host: `tt`, 27 °C, 1.2 V with the qualifier, and the gate-bypassed control at `fs`, −40 °C. The 44-unit
@@ -313,3 +362,11 @@ What did not run:
 The qualifier as committed is **not fit to drive a reset**: at the one point
 measured it misses R1, lets `vref` out of band on the high side when the gate
 closes, and does not assert in a 3 µs fault.
+
+### 7.3 Standing of the proposal
+
+With 7.1 the statement is stronger: at `wcs`, 27 °C the qualified path
+released the reset at 0.896 V. The circuit of section 6 is a first attempt
+that failed its pre-registered checks, recorded as such. This record asks
+for no ratification of the circuit; it stays `proposed` so the checks,
+the bench and the failures are on file for the next design.

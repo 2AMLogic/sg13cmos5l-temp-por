@@ -86,6 +86,13 @@ WORKERS = 8                 # ngspice processes per fleet instance (one per phys
 UNIT_TIMEOUT_S = 3300       # the full TT deck with the 10 ns return took 2570 s on SG13G2
 FLEET_JOB_CEILING_S = 3600  # max_job_seconds in the archived sim fleet reports
 JOB_OVERHEAD_S = 120        # klt's per-job startup allowance
+#: Whole-job bound stated to the fleet. klt otherwise bounds a job by the
+#: serial sum of its decks' timeouts and refuses it against the fleet's
+#: whole-job ceiling before submission (`batch_job_ceiling_exceeded`). A slice
+#: holds at most `batch_unit_limit()` decks, which run WORKERS at a time, so
+#: one wave of UNIT_TIMEOUT_S plus startup is the real bound. Same value as
+#: sim/harness/klt_request.py. A job still running at the bound is killed.
+JOB_TIMEOUT_S = 3500
 POLL_S = 5                  # how often a capped submit checks its batch jobs
 #: An analysis ngspice aborts is retried on these settings, in order, until one
 #: reaches its stop time; the rung that completed is printed as `recoveries_N`.
@@ -684,7 +691,8 @@ def write_campaign(directory: Path, members: list[Unit], make_deck=None) -> Path
         (directory / "decks" / f"{u.uid}.spice").write_text((make_deck or deck)(u))
         entries.append({"id": u.uid, "deck": f"decks/{u.uid}.spice", "timeout_s": UNIT_TIMEOUT_S})
     request = directory / "request.json"
-    payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS}}
+    payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS},
+               "batch": {"job_timeout_s": JOB_TIMEOUT_S}}
     request.write_text(json.dumps(payload, indent=1) + "\n")
     return request
 

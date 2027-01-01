@@ -180,6 +180,17 @@ class GridTests(unittest.TestCase):
             request = run.write_campaign(Path(tmp), [run.unit("full", "tt", 27, 1.2)])
             self.assertEqual(json.loads(request.read_text())["models"], {"pdk": variant})
 
+    def test_request_states_a_whole_job_bound_inside_the_fleet_ceiling(self):
+        # Without it klt bounds the job by the serial sum of the deck timeouts
+        # and the fleet refuses the submit before it starts.
+        with tempfile.TemporaryDirectory() as tmp:
+            request = run.write_campaign(Path(tmp), [run.unit("full", "tt", 27, 1.2)])
+            bound = json.loads(request.read_text())["batch"]["job_timeout_s"]
+        self.assertEqual(bound, run.JOB_TIMEOUT_S)
+        self.assertLessEqual(bound, run.FLEET_JOB_CEILING_S)
+        waves = run.batch_unit_limit() // run.WORKERS
+        self.assertGreaterEqual(bound, run.JOB_OVERHEAD_S + waves * run.UNIT_TIMEOUT_S)
+
     def test_capacitor_scale_reaches_the_deck(self):
         for kc in run.KC_ENDS:
             text = run.deck(run.unit("full", "res_bcs", 27, 1.2, kc))

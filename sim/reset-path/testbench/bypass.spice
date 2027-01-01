@@ -116,7 +116,9 @@ XQ3NB n3 rd 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
 XQ4P ready readyb vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
 XQ4N ready readyb 0 0 sg13_lv_nmos w=1u l=0.5u ng=1 m=1
 XGP vrefq ready vdd vdd sg13_lv_pmos w=1u l=1u ng=1 m=1
-XGN vref ready vrefq 0 sg13_lv_nmos w=10u l=0.13u ng=1 m=1
+XGN vref ready gm 0 sg13_lv_nmos w=10u l=0.13u ng=1 m=1
+XRH gm vrefq 0 rhigh w=0.5u l=2500u
+XCH vrefq 0 cap_cmomf w=34u l=34u mmin=1 mmax=4
 .ends
 .subckt por_reset vdd vss vref rst_n
 XRTP vdd vsense vss rppd w=1u l=1661.1u m=1 b=0

@@ -12,6 +12,8 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ### 2026-12-31
 
+- **Issue #20** (closed): Read reset-path model wiring from the committed PDK manifest
+- **PR #23**: sim: read reset-path model wiring from the committed PDK manifest
 - **PR #21**: sim: port the 9 um phase-counter clock fix; 189/189 matrix points pass
 
 ### 2026-12-30

@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T09:30:51Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T15:38:01Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -43,7 +43,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#25**: Design the reference-ready qualifier and run the reset path on the pnpMPA reference instead of an ideal one
 
 ## PRs Awaiting Review
 
@@ -64,11 +64,11 @@ Issues carrying `loom:curated`.
 - **#1**: Ratify the draft target specification through EE and market review *(curated)* *(held)*
 - **#6**: Port the on-die chopping clock from SG13G2 and check that it starts *(curated)* *(held)*
 - **#13**: Rerun the temperature-core Monte Carlo with bias-diode mismatch and record the §2.6 coverage *(curated)* *(held)*
+- **#25**: Design the reference-ready qualifier and run the reset path on the pnpMPA reference instead of an ideal one *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#16**: Decide whether to remove the unused load_wrdata reader from the vendored simulation graders *(hermit)* *(held)*
-- **#20**: Read reset-path model wiring from the committed PDK manifest *(hermit)*
 
 ## Epics
 
@@ -82,11 +82,11 @@ _None._
 | Very important | 0 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 0 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 3 |
-| Architect / Hermit proposals | 2 |
+| Curated | 4 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

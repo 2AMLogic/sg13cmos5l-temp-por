@@ -242,6 +242,8 @@ def release_edge(v, vc, tag):
     """Start, bottom, slope, top and end of observation for this particular ramp."""
     if tag == "ramp":
         return 0., 0., run.QS_RATE, vc, run.trips_wave(vc).marks["sweep"][0]
+    if tag == "fast":
+        return 0., 0., run.RATE_FAST, vc, run.fast_wave(vc).t
     if tag.startswith("rel"):
         i = int(tag[-1])
         w = run.dips_wave(vc)
@@ -270,7 +272,7 @@ def event_step(v, vc, tag, event):
         if step is not None and step > 0 and event + step <= end:
             return step
         return run.DIP_MAX_STEP_S
-    return {"ramp": 10e-6, "cold1": 0.5e-6, "cold2": 50e-9}[tag]
+    return {"ramp": 10e-6, "fast": 50e-9, "cold1": 0.5e-6, "cold2": 50e-9}[tag]
 
 
 def release_rail(v, vc, tag):

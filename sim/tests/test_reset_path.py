@@ -43,14 +43,35 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(port.UPSTREAM.read_bytes()).hexdigest(),
                          port.SOURCE_SHA256)
 
-    def test_every_difference_is_the_two_capacitors(self):
+    def test_every_difference_is_a_listed_capacitor_or_divider_line(self):
         differences = port.list_differences()
         self.assertEqual([a for a, _, _ in differences], [d[1] for d in port.DIFFERENCES])
         self.assertEqual([b for _, b, _ in differences], [d[2] for d in port.DIFFERENCES])
-        for a, b, _ in differences:
-            self.assertIn("cap_cmim", a)
-            self.assertIn("cap_cmomf", b)
-            self.assertEqual(a.split()[1:3], b.split()[1:3])   # same nodes
+        self.assertEqual([d[0] for d in port.DIFFERENCES],
+                         [*port.DIVIDER_LINES, *port.CAPACITOR_LINES])
+        for a, b, why in differences:
+            self.assertNotEqual(why, "NOT LISTED")
+            if a.split()[0] in port.CAPACITOR_LINES:
+                self.assertIn("cap_cmim", a)
+                self.assertIn("cap_cmomf", b)
+                self.assertEqual(a.split()[1:3], b.split()[1:3])   # same nodes
+            else:
+                # A divider line keeps its device, nodes and width: only the length moves.
+                strip = lambda line: [f for f in line.split() if not f.startswith("l=")]
+                self.assertEqual(strip(a), strip(b))
+                self.assertIn("rppd", a)
+
+    def test_divider_lengths_give_the_documented_ratios(self):
+        length = {d[0]: float(re.search(r"l=([0-9.]+)u", d[2])[1])
+                  for d in port.DIFFERENCES if d[0] in port.DIVIDER_LINES}
+        upstream = {d[0]: float(re.search(r"l=([0-9.]+)u", d[1])[1])
+                    for d in port.DIFFERENCES if d[0] in port.DIVIDER_LINES}
+        top, low, leg = (length[name] for name in port.DIVIDER_LINES)
+        self.assertAlmostEqual((top + low) / low, port.DIVIDER_RISE, places=3)
+        self.assertAlmostEqual((low / (top + low)) / ((low + leg) / (top + low + leg)),
+                               port.DIVIDER_FALL_RATIO, places=3)
+        # The released-state total, and so the divider current, is the pin's.
+        self.assertAlmostEqual(sum(length.values()), sum(upstream.values()), places=6)
 
     def test_unlisted_device_change_fails(self):
         original = port.NETLIST.read_text()

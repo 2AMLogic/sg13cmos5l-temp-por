@@ -6,13 +6,16 @@
 * XQA: the loop amplifier's output device still has drain-source room
 *      (VDD - tail exceeds the mirror's own gate drive by n*Vt*ln(ratio)).
 * XQB: the output mirror still has headroom over vref. XQS: current flows.
+* XRV keeps the pass device's charge kick (the comparator gate, released from
+* VDD onto vref) off XQB's gate: most of it leaves through A's output first.
 XQA qa tail vdd vdd sg13_lv_pmos w=2.4u l=2u ng=1 m=1
-XQB qb vref qa vdd sg13_lv_pmos w=20u l=2u ng=1 m=4
+XRV vref vrf 0 rhigh w=0.5u l=1250u
+XQB qb vrf qa vdd sg13_lv_pmos w=20u l=2u ng=1 m=4
 XQS rq su qb vdd sg13_lv_pmos w=4u l=0.5u ng=1 m=1
 XQN rq nb 0 0 sg13_lv_nmos w=4u l=4u ng=1 m=1
-* hysteresis: half a copy more to overcome until ready is declared
+* hysteresis: half a copy more to overcome until the detector has decided
 XQH rq nb qh 0 sg13_lv_nmos w=2u l=4u ng=1 m=1
-XQHS qh readyb 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
+XQHS qh rqb 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
 * no current anywhere (su high): hold the decision low
 XQZ rq su 0 0 sg13_lv_nmos w=1u l=1u ng=1 m=1
 * --- buffer

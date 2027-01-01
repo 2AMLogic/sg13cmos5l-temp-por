@@ -63,7 +63,8 @@ KC_ENDS = (0.794, 1.206)
 KC_WITH_RESISTOR_EXTREMES = ("res_bcs", "res_wcs", "bcs", "wcs")
 
 # Bench parameters of the ideal reference (not a designed circuit).
-VREF_V = 0.75               # level at the vref pin
+VREF_V = 0.558              # level at the vref pin: candidate A's nominal, which the divider
+                            # is scaled for since issue #25 (0.75 V in record 20261229-045104-a2fad36)
 T_REF_S = 0.0               # the reference rises from t = 0 ...
 T_REF_RISE_S = 1e-6         # ... in 1 us, and then stays
 
@@ -237,6 +238,15 @@ def npu_wave(vc: float) -> Wave:
     w.hold(10e-6)
     w.to(vc, edge=EDGE_S, name="rise")
     w.hold(NPU_HOLD_S)
+    return w
+
+
+def fast_wave(vc: float) -> Wave:
+    """`W-fast` of spec section 2.3: 0.12 V/us to the corner supply, 2 ms hold.
+    The loaded bench (loaded.py) starts a discharged circuit on it."""
+    w = Wave()
+    w.to(vc, rate=RATE_FAST, name="ramp")
+    w.hold(HOLD_S)
     return w
 
 
@@ -667,11 +677,11 @@ def job_dirs(out: Path, group: str) -> list[Path]:
     return whole + parts
 
 
-def write_campaign(directory: Path, members: list[Unit]) -> Path:
+def write_campaign(directory: Path, members: list[Unit], make_deck=None) -> Path:
     (directory / "decks").mkdir(parents=True, exist_ok=True)
     entries = []
     for u in members:
-        (directory / "decks" / f"{u.uid}.spice").write_text(deck(u))
+        (directory / "decks" / f"{u.uid}.spice").write_text((make_deck or deck)(u))
         entries.append({"id": u.uid, "deck": f"decks/{u.uid}.spice", "timeout_s": UNIT_TIMEOUT_S})
     request = directory / "request.json"
     payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS}}
@@ -818,13 +828,13 @@ def submit(out: Path, pattern: str, backend: str = "batch", units_per_job: int |
 
 
 def submit_klt_split(out: Path, groups: dict[str, list[Unit]], size: int, wait: str,
-                     concurrent: int) -> int:
+                     concurrent: int, make_deck=None) -> int:
     """One klt invocation per group; klt splits and queues the slices."""
     running = []
     for group, members in groups.items():
         directory = out / group
         directory.mkdir(parents=True, exist_ok=False)
-        request = write_campaign(directory, members)
+        request = write_campaign(directory, members, make_deck)
         cmd = ["klt", "sim", str(request), "--backend", "batch", "--wait-for-capacity", wait,
                "--max-units-per-job", str(size), "--max-concurrent-jobs", str(concurrent),
                "-o", str(directory / "artifacts"),

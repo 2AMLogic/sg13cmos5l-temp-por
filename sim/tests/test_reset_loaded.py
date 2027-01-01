@@ -176,6 +176,22 @@ class ScorerTests(unittest.TestCase):
         self.assertIsNone(loaded_record.held_good_score({}))
         self.assertIsNone(loaded_record.control_score({}))
 
+    def test_a_split_request_carries_its_pdk_stamp_per_fleet_job(self):
+        report = {"environment": {"max_workers": 8, "remote": {"shards": [
+            {"index": 0, "job_id": "klt-sim-a", "state": "unlaunched", "unit_ids": ["u1", "u2"],
+             "worker_pdk": None, "remote": {"error": "unfinished"}},
+            {"index": 1, "job_id": "klt-sim-b", "state": "failed", "unit_ids": ["u3"],
+             "worker_pdk": {"stamp_text": "store:abc"},
+             "remote": {"instance_type": "c7i.4xlarge", "elapsed_seconds": 575}}]}}}
+        shards = loaded_record.shard_facts(report)
+        self.assertEqual([s["pdk_stamp"] for s in shards], [None, "store:abc"])
+        self.assertEqual(shards[1]["units"], ["u3"])
+        lines = loaded_record.job_lines({"loaded": {"pool": 8, "shards": shards, "job": None}})
+        self.assertIn("split into 2 fleet jobs", lines[0])
+        self.assertIn("returned no worker report", lines[1])
+        self.assertIn("worker PDK stamp `store:abc`", lines[2])
+        self.assertEqual(loaded_record.shard_facts({}), [])
+
     def test_transition_counts_name_missing_and_extra(self):
         rows = [(run.unit("loaded", "tt", 27, 1.2), clean(m_pin_edges=4.0, m_fast_pin_edges=0.0))]
         text = "\n".join(loaded_record.transition_table(rows))

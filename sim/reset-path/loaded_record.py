@@ -41,6 +41,40 @@ EDGES = (("m_pin_edges", 2, "W-slow round trip, pin"), ("m_cmp_edges", 2, "W-slo
          ("m_dip_pin_edges", 7, "dips, pin"), ("m_dip_cmp_edges", 7, "dips, comparator"))
 
 
+def shard_facts(report: dict) -> list[dict]:
+    """One entry per fleet job of a request that klt split (`--max-units-per-job`).
+    Such a report carries the worker PDK stamp per shard, not once at the top."""
+    shards = ((report.get("environment") or {}).get("remote") or {}).get("shards") or []
+    out = []
+    for shard in shards:
+        remote = shard.get("remote") or {}
+        out.append({"job": shard.get("job_id"), "state": shard.get("state"),
+                    "units": list(shard.get("unit_ids") or []),
+                    "instance": remote.get("instance_type"), "elapsed_s": remote.get("elapsed_seconds"),
+                    "pdk_stamp": (shard.get("worker_pdk") or {}).get("stamp_text")})
+    return out
+
+
+def job_lines(jobs: dict) -> list[str]:
+    """Provenance of each report; a split request lists every fleet job."""
+    out = []
+    for label, facts in jobs.items():
+        if not facts.get("shards"):
+            out += base.job_lines({label: facts})
+            continue
+        out.append(f"- Job `{label}`: one request that klt split into {len(facts['shards'])} fleet jobs "
+                   f"(decks run {base.run.WORKERS} at a time in each). A fleet job is `failed` here when at least one of its "
+                   "units exited non-zero; its other units are kept and verified one by one.")
+        for shard in facts["shards"]:
+            if shard["pdk_stamp"]:
+                out.append(f"  - `{shard['job']}`: {shard['instance']}, {shard['elapsed_s']} s, fleet state "
+                           f"`{shard['state']}`, worker PDK stamp `{shard['pdk_stamp']}`, {len(shard['units'])} units.")
+            else:
+                out.append(f"  - `{shard['job']}`: state `{shard['state']}`, returned no worker report; its "
+                           f"{len(shard['units'])} units have no result.")
+    return out
+
+
 def collect(out_dir: Path):
     """Accept only a completed transcript named by a unique, matching report entry."""
     pin = json.loads((run.ROOT / "sim" / "pdk.json").read_text())["source"]["commit"]
@@ -55,9 +89,21 @@ def collect(out_dir: Path):
         facts = base.job_facts(report)
         backend = report.get("backend", "unknown")
         stamp = facts["pdk_stamp"]
-        if (backend == "batch" or stamp is not None) and stamp != f"store:{pin}":
+        shards = shard_facts(report) if backend == "batch" else []
+        stamped = set()
+        if shards:
+            # A split request: each fleet job that ran must carry the pin, and a
+            # unit is accepted only from a job that does.
+            for shard in shards:
+                if shard["pdk_stamp"] is None:
+                    continue
+                if shard["pdk_stamp"] != f"store:{pin}":
+                    raise SystemExit(f"{group}, {shard['job']}: expected worker PDK stamp "
+                                     f"store:{pin}, got {shard['pdk_stamp']!r}")
+                stamped.update(shard["units"])
+        elif (backend == "batch" or stamp is not None) and stamp != f"store:{pin}":
             raise SystemExit(f"{group}: expected worker PDK stamp store:{pin}, got {stamp!r}")
-        jobs[group] = {**facts, "backend": backend}
+        jobs[group] = {**facts, "backend": backend, "shards": shards}
         reports.append((group, path))
         by_id: dict[str, list[dict]] = {}
         for entry in report.get("units", []):
@@ -73,6 +119,10 @@ def collect(out_dir: Path):
                 aborted[u.uid] = errors
             if entry.get("status") != "pass":
                 unfinished[u.uid] = entry
+                continue
+            if shards and u.uid not in stamped:
+                unfinished[u.uid] = {"status": "unverified",
+                                     "diagnostics": [{"code": "no_worker_pdk_stamp"}]}
                 continue
             expected = loaded.deck(u)
             marker = next(ln[5:] for ln in expected.splitlines()
@@ -464,7 +514,7 @@ def markdown(results, unfinished, jobs, aborted, record_id, subset_reason=None) 
         "## Provenance", "",
         f"- PDK IHP-Open-PDK `{run.PDK['source']['commit']}`; ngspice through `klt sim`: "
         + ", ".join(f"{g} ({f['backend']})" for g, f in jobs.items()) + ".",
-        *base.job_lines(jobs),
+        *job_lines(jobs),
         f"- `design/por_ref_pnp.spice` SHA-256 `{sha(loaded.REFERENCE)}` (candidate A, startup branch in).",
         f"- `design/por_ref_ready.spice` SHA-256 `{sha(loaded.QUALIFIER)}` (qualifier).",
         f"- `design/por_reset.spice` SHA-256 `{sha(run.NETLIST)}`: sg13g2-temp-por at "

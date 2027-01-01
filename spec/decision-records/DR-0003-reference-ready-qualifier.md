@@ -9,10 +9,13 @@
 - **Depends on**: [DR-0002](DR-0002-reset-reference.md) (candidate A), the
   reset path of issue #4 ([design/por_reset-note.md](../../design/por_reset-note.md)).
 - **Written before the simulations it judges.** Sections 1 to 5 were committed
-  before any simulation for this issue. Section 6 was added after
-  operating-point probes of the unmodified candidate A and before any
-  simulation of the qualifier or of the loaded reset path. Results are not in
-  this record: they are in `sim/reset-path/records/`, and section 7 links them.
+  (`c88cb5c`) before any simulation for this issue, and R1 to R5 have not
+  changed since. Section 6 was written after single-corner probes on this
+  host: DC sweeps of the unmodified candidate A, then DC sweeps and 12 V/s
+  ramps of A with three qualifier drafts, at up to eight corner and
+  temperature points. No reset path, no divider and no campaign had run.
+  Section 6.3 says what those probes showed. Results are not in this record:
+  they are in `sim/reset-path/records/`, and section 7 links them.
 
 ## 1. Question
 
@@ -120,7 +123,79 @@ moves.
 
 ## 6. Circuit
 
-*To be completed before the first qualifier simulation (see the header).*
+[`design/por_ref_ready.spice`](../../design/por_ref_ready.spice), 21 MOS
+devices, one resistor and one capacitor, all `sg13_lv`, `rhigh` and
+`cap_cmomf`. It is a fragment in A's scope and reads four of A's nodes.
+
+### 6.1 Why A leaves regulation (probes of the unmodified A)
+
+- **At −40 °C the loop amplifier runs out of output range.** Its output device
+  (`XMB`) needs drain-source voltage `pg − tail`. At `fs`, −40 °C that is
+  83 mV at 0.96 V, 47 mV at 0.92 V (`vref` −0.6 %) and 21 mV at 0.88 V
+  (−3.9 %). The mirror's own headroom (`VDD − a`) is still 127 mV at 0.90 V.
+- **At 125 °C the output mirror runs out of headroom over `vref`.** At `ff`
+  the amplifier still has 167 mV at 0.70 V, and `vref` is already 3 % low with
+  0.12 V across `XMP3`.
+- Node `s` follows the core current linearly; `su` only says it is not zero.
+
+### 6.2 The detector
+
+A series PMOS stack has to source more than a copy of the mirror current
+(`XQN`, gate `nb`). Each device is one condition:
+
+| Device | Gate | Condition |
+|---|---|---|
+| `XQA`, 2.4/2 µm | `tail` | `pg − tail` exceeds about `n·V_t·ln(ratio)`: the amplifier has output range left. The ratio to the 20/2 µm mirror sets the margin, so it tracks both MOS corners and temperature |
+| `XQB`, 4 × 20/2 µm | `vref` | `VDD − vref` exceeds the gate drive of a mirror-sized device: the output mirror has headroom. Its 1.4 pF gate also holds `vref` up for microseconds |
+| `XQS` | `su` | current flows |
+
+`XQH` adds half a copy to the sink until `ready` is declared (hysteresis, a
+ratio). `XQZ` holds the decision low while `su` is high. `XQB` alone would be
+unsafe: a collapsing `vref` helps it. It is in series with `XQA`, which a
+collapsing loop cannot help.
+
+### 6.3 The gate and the timer, and two drafts that failed
+
+- **Draft 1 and 2, transmission gate: rejected.** With a PMOS in the pass
+  switch, `ready` never rose at 7 of 8 probed points: `vref` sat at 0.83 to
+  1.03 V at 1.2 V and the supply drew 13 to 27 µA. The PMOS half conducts from
+  the pulled-up side into `vref` before the pull-up lets go, `XQB` sees the
+  raised `vref`, and the loop settles half-way. Adding hysteresis did not
+  remove it.
+- **Chosen: an NMOS-only pass device (`XGN`) and a PMOS pull-up (`XGP`) on the
+  same `ready` net.** The NMOS conducts only once `ready` is a threshold above
+  `vref`; the pull-up is off a threshold below `VDD`. They cannot both conduct
+  near the detector's threshold. With it, all eight probed points switched
+  once in each direction on a 12 V/s ramp: `ready` rose at 0.922 V (`tt`),
+  0.955 V (`ss`, `fs`), 0.893 V (`ff`) and 0.890 V (`sf`) at −40 °C, and at
+  0.784 V (`ff`) and 0.831 V (`ss`) at 125 °C. These are probes, not results.
+- A 2/0.5 µm pull-up leaked `vref` 1 % high at `ff`, 125 °C. It is 1/1 µm.
+- **Settle timer (`XRD`, `XCD`, about 10 µs), not yet simulated.** `XQB`'s gate
+  makes `vref` slow (about 1.7 µs), so a fast edge can find the detector
+  satisfied while `vref` is still rising. `ready` is therefore the detector
+  **and** a low-passed copy of it. A long "not ready" empties the timer; a
+  1 µs or 3 µs dip does not, so `ready` can return at once after a short dip
+  (T5 needs that) and still fall at once in a fault (T6 needs that).
+
+### 6.4 The divider
+
+`XRTP` 1661.1 µm, `XRB` 2307.1 µm, `XRB2` 487.4 µm of 1 µm `rppd`. The total
+in the released state is the pin's 4455.6 µm. Rising ratio 1.720 (section 5).
+Falling trip 0.927 of the rising one: 70 mV at 0.960 V. The sibling's 0.909
+would put the falling trip at 0.873 V, under A's floor at every cold point.
+`sim/reset-path/port.py` lists the three lines with the two capacitors and
+still fails on any unlisted change.
+
+### 6.5 Weak points known before the campaign
+
+- R2 has under 1 mV of room at `ss` and `fs`, −40 °C in the probes.
+- `XQB`'s threshold is `vref` plus a gate drive that falls with temperature,
+  so R1 is expected to be missed above about 27 °C (section 5), and making
+  the cold threshold lower would make the 125 °C one too low.
+- At `ss` and `fs`, −40 °C `ready` fell at about 0.94 V in the probes, which
+  leaves about 20 mV under a 0.962 V trip. T4 is expected to be missed there.
+- No mismatch is modelled. The margins are ratios of unmatched devices.
+- `XRD` is 2.5 mm of 0.5 µm `rhigh` and `XCD` 1156 µm² of MoM.
 
 ## 7. Evidence
 

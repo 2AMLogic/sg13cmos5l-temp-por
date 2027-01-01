@@ -1,0 +1,36 @@
+* Reference-ready qualifier for candidate A (design/por_ref_pnp.spice). DR-0003.
+* A fragment in A's own scope: it reads A's nodes tail, nb, su and vref and adds
+* ready (high = A regulates, with margin) and vrefq (what the comparator sees:
+* A's vref while ready, VDD while not). Ground is node 0.
+* --- detector: a series PMOS stack must out-source a copy of the mirror current
+* XQA: the loop amplifier's output device still has drain-source room
+*      (VDD - tail exceeds the mirror's own gate drive by n*Vt*ln(ratio)).
+* XQB: the output mirror still has headroom over vref. XQS: current flows.
+XQA qa tail vdd vdd sg13_lv_pmos w=2.4u l=2u ng=1 m=1
+XQB qb vref qa vdd sg13_lv_pmos w=20u l=2u ng=1 m=4
+XQS rq su qb vdd sg13_lv_pmos w=4u l=0.5u ng=1 m=1
+XQN rq nb 0 0 sg13_lv_nmos w=4u l=4u ng=1 m=1
+* hysteresis: half a copy more to overcome until ready is declared
+XQH rq nb qh 0 sg13_lv_nmos w=2u l=4u ng=1 m=1
+XQHS qh readyb 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
+* no current anywhere (su high): hold the decision low
+XQZ rq su 0 0 sg13_lv_nmos w=1u l=1u ng=1 m=1
+* --- buffer
+XQ1P rqb rq vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
+XQ1N rqb rq 0 0 sg13_lv_nmos w=1u l=0.5u ng=1 m=1
+XQ2P rq2 rqb vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
+XQ2N rq2 rqb 0 0 sg13_lv_nmos w=1u l=0.5u ng=1 m=1
+* --- settle timer: about 10 us, armed by a long "not ready", kept by a short one
+XRD rq2 rd 0 rhigh w=0.5u l=2500u
+XCD rd 0 cap_cmomf w=34u l=34u mmin=1 mmax=4
+* --- ready = rq2 and rd
+XQ3PA readyb rq2 vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
+XQ3PB readyb rd vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
+XQ3NA readyb rq2 n3 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
+XQ3NB n3 rd 0 0 sg13_lv_nmos w=2u l=0.5u ng=1 m=1
+XQ4P ready readyb vdd vdd sg13_lv_pmos w=2u l=0.5u ng=1 m=1
+XQ4N ready readyb 0 0 sg13_lv_nmos w=1u l=0.5u ng=1 m=1
+* --- gate: fails high. NMOS-only pass device: it conducts only once ready is
+* well above vref, by which point the pull-up is off (break before make).
+XGP vrefq ready vdd vdd sg13_lv_pmos w=1u l=1u ng=1 m=1
+XGN vref ready vrefq 0 sg13_lv_nmos w=10u l=0.13u ng=1 m=1

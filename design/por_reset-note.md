@@ -16,7 +16,10 @@ T8. No row is met or ratified, and no result below is a claim.
 - Source: `design/por_reset.spice` of 2AMLogic/sg13g2-temp-por at `54c68c2`,
   SHA-256 `975cc744d65ccdb9f72d39c63d6ada9a883ea4e7b8856830beade6223413780b`,
   kept byte for byte as `design/upstream/por_reset-54c68c2.spice`.
-- Import: `design/por_reset.spice`. Two device lines differ, `XCF` and `XC2`.
+- Import: `design/por_reset.spice`. Two device lines differed at issue #4,
+  `XCF` and `XC2`. Since issue #25 three more differ, the divider lengths
+  `XRTP`, `XRB` and `XRB2` (section "The divider for the `pnpMPA`
+  reference"). `port.py` lists all five with their reasons.
 - Check: `python3 sim/reset-path/port.py check` exits 1 when any other device
   line differs, when a line was added or removed, or when the upstream copy is
   not at the pin. It needs neither a simulator nor a PDK, and CI runs it.
@@ -85,11 +88,33 @@ to the width, and so the capacitance, of both instances:
 DR-0001 §6 recorded this figure as unverified; issue #4 was to source it or
 replace it. It is sourced above. The spec row is unchanged.
 
+## The divider for the `pnpMPA` reference (issue #25)
+
+The sibling's divider is sized for its 0.75 V NPN reference. Candidate A of
+[DR-0002](../spec/decision-records/DR-0002-reset-reference.md) gives 0.558 V
+at `tt`, 27 °C, so the same divider would trip near 0.71 V. Three lengths of
+1 µm `rppd` change and nothing else:
+
+| Line | Pin | Here | Why |
+|---|---:|---:|---|
+| `XRTP` | 742.4 µm | 1661.1 µm | rising trip = 1.720 × the reference: DR-0002's factor, which centres A's corner spread on 0.99 V and gives 0.960 V at `tt` |
+| `XRB` | 2321.5 µm | 2307.1 µm | with `XRB2`, keeps the released-state total at the pin's 4455.6 µm, so the divider current and the filter's source resistance are the pin's |
+| `XRB2` | 1391.7 µm | 487.4 µm | falling trip = 0.927 × the rising one (70 mV at 0.960 V). The pin's 0.909 would put the falling trip at 0.873 V, under the supply at which A leaves regulation at every cold point |
+
+`sim/tests/test_reset_path.py` recomputes both ratios from the committed
+lengths. The ideal-reference bench (`run.py`) now uses 0.558 V; its record
+below was taken at 0.75 V on the pin's divider and **has not been repeated**
+on this one. The reset path with A and its qualifier is the loaded bench
+(`sim/reset-path/loaded.py`); its record is linked from
+[DR-0003](../spec/decision-records/DR-0003-reference-ready-qualifier.md),
+section 7.
+
 ## What the bench measures
 
 `sim/reset-path/` is the SG13G2 bench at the same commit, with its PDK
 wiring, the DUT from `port.py`, the `k_C` axis and no `nohys` control. Every
-unit starts from a discharged rail with an ideal 0.75 V reference, and runs
+unit starts from a discharged rail with an ideal reference (0.75 V for the
+record below, 0.558 V since issue #25), and runs
 the 12 V/s trip sweep with its bisection, four dips (the 1 µs dip to 0.60 V,
 3 µs faults at 0.60 V and at the sample's own falling trip − 50 mV, and the
 step to 0.4 V with a 12 V/s return), the two cold starts paused at 0.4 V, and

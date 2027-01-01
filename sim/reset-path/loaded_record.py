@@ -120,6 +120,17 @@ def band_score(v, prefix, final, events=("rdy", "cmp", "pin")):
     return True if errors[-1] is not None else None
 
 
+def low_side_score(v, prefix, final, events=("cmp", "pin")):
+    """The hazard side of the band alone: A not more than 2 % low at the
+    comparator's decision and the pin's release. A reference that is high
+    holds the reset; one that is low releases it early. Unscored without a
+    release, as in `band_score`."""
+    errors = [error(v, f"m_{prefix}_{name}_ref", final) for name in events]
+    if any(e is not None and e < -BAND for e in errors):
+        return False
+    return True if errors[-1] is not None else None
+
+
 def ready_band_score(v, tag, final):
     """The lowest `vref` while `ready` was high, against the band's lower edge."""
     low, ref = v.get(f"m_{tag}_ref_min_ready"), v.get(final)
@@ -175,6 +186,12 @@ def checks():
          lambda v: band_score(v, "rel2", "m_dip_ref_final", ("cmp", "pin"))),
         ("R4, A in band at decision and release, return from V_fall − 50 mV",
          lambda v: band_score(v, "rel3", "m_dip_ref_final", ("cmp", "pin"))),
+        ("R4, low side only: A not under its band at decision and release (W-fast)",
+         lambda v: low_side_score(v, "fast", "m_fast_ref_final")),
+        ("R4, low side only, return from 0.60 V",
+         lambda v: low_side_score(v, "rel2", "m_dip_ref_final")),
+        ("R4, low side only, return from V_fall − 50 mV",
+         lambda v: low_side_score(v, "rel3", "m_dip_ref_final")),
         ("R5, no release below 0.92 V, W-slow start", lambda v: floor_score(v, "up")),
         ("R5, no release below 0.92 V, W-fast start", lambda v: floor_score(v, "fast")),
         ("R5, comparator not good below 0.92 V, W-slow start",

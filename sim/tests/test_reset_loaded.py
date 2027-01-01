@@ -142,6 +142,16 @@ class ScorerTests(unittest.TestCase):
         self.assertIsNone(loaded_record.ready_band_score(clean(m_slow_ref_min_ready=10.0), "slow",
                                                          "m_slow_ref_final"))
 
+    def test_the_low_side_row_passes_a_high_reference_and_fails_a_low_one(self):
+        high = clean(m_up_cmp_ref=0.560 * 1.10)
+        self.assertIs(loaded_record.band_score(high, "up", "m_slow_ref_final"), False)
+        self.assertIs(loaded_record.low_side_score(high, "up", "m_slow_ref_final"), True)
+        low = clean(m_up_pin_ref=0.560 * 0.97)
+        self.assertIs(loaded_record.low_side_score(low, "up", "m_slow_ref_final"), False)
+        no_release = clean()
+        del no_release["m_up_pin_ref"]
+        self.assertIsNone(loaded_record.low_side_score(no_release, "up", "m_slow_ref_final"))
+
     def test_the_grader_calls_an_early_good(self):
         # The comparator reads good at 0.85 V; the pin follows it.
         early = clean(m_up_cmp_vdd=0.85, m_up_pin_vdd=0.851, m_up_cmp_ref=0.48)

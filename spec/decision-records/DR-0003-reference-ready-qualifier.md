@@ -14,8 +14,13 @@
   host: DC sweeps of the unmodified candidate A, then DC sweeps and 12 V/s
   ramps of A with three qualifier drafts, at up to eight corner and
   temperature points. No reset path, no divider and no campaign had run.
-  Section 6.3 says what those probes showed. Results are not in this record:
-  they are in `sim/reset-path/records/`, and section 7 links them.
+  Section 6.3 says what those probes showed. Section 6.6 was written later
+  still: it lists three changes made after the first runs of the whole
+  circuit, each a single corner on this host, and says what those runs
+  showed. So the checks were fixed before any simulation, and the circuit
+  was not: it was changed twice in response to what the checks' own bench
+  showed, before the campaign. Results are not in this record: they are
+  in `sim/reset-path/records/`, and section 7 links them.
 
 ## 1. Question
 
@@ -123,9 +128,10 @@ moves.
 
 ## 6. Circuit
 
-[`design/por_ref_ready.spice`](../../design/por_ref_ready.spice), 21 MOS
-devices, one resistor and one capacitor, all `sg13_lv`, `rhigh` and
-`cap_cmomf`. It is a fragment in A's scope and reads four of A's nodes.
+[`design/por_ref_ready.spice`](../../design/por_ref_ready.spice), 19 MOS
+devices, three resistors and two capacitors, all `sg13_lv`, `rhigh` and
+`cap_cmomf` (section 6.6 added two of the resistors and one capacitor).
+It is a fragment in A's scope and reads four of A's nodes.
 
 ### 6.1 Why A leaves regulation (probes of the unmodified A)
 
@@ -196,6 +202,51 @@ still fails on any unlisted change.
   leaves about 20 mV under a 0.962 V trip. T4 is expected to be missed there.
 - No mismatch is modelled. The margins are ratios of unmatched devices.
 - `XRD` is 2.5 mm of 0.5 µm `rhigh` and `XCD` 1156 µm² of MoM.
+
+### 6.6 Changes after the first runs of the whole circuit
+
+Sections 6.1 to 6.5 describe the netlist of commit `22720cd`. Three things
+changed before the campaign, each after a single-corner run on this host.
+
+- **`XRV` (1.25 mm of 0.5 µm `rhigh`) between `vref` and `XQB`'s gate, and the
+  hysteresis keyed to the detector's own buffer (`rqb`) instead of `ready`.**
+  With A, the qualifier and the reset path together, the 12 V/s ramp at `tt`,
+  27 °C stopped with "timestep too small" at the `ready` transition
+  (`VDD` 0.869 V), on every recovery rung. When `XGN` closes, the comparator's
+  gate, held at `VDD` until then, is released onto `vref` and lifts it about
+  8 mV; `XQB` drops out and `ready` falls again. With the two changes the
+  ramp completed with one `ready` rise at `tt` 27 °C, `fs` and `ss` −40 °C
+  and `ff` 125 °C.
+- **`XRH` (2.5 mm of 0.5 µm `rhigh`) and `XCH` (1156 µm² of MoM) hold `vrefq`
+  for about 10 µs.** The first complete unit (`tt`, 27 °C, 1.2 V) showed
+  `RST_N` **not asserting in either 3 µs fault**: three pin transitions in the
+  dip waveform instead of seven. On a 100 ns fall to 0.60 V A's `vref` drops
+  from 0.559 V to 0.28 V within 2 µs, `ready` stays high (the detector's
+  decision node has nothing pulling it down once the mirror current is gone),
+  and the comparator's reference followed `vref` down through the closed
+  gate, so the comparator read "good" in the fault. With the hold, single
+  runs of the dip waveform at `tt` 27 °C, `ff` 125 °C and `fs` −40 °C showed
+  the pin asserting about 2 µs into both 3 µs faults, the 1 µs dip rejected,
+  and one release after each. The hold also spreads the charge `XGN` returns
+  to `vref` over microseconds.
+- **What the hold does not fix, and the campaign is asked to show.** `ready`
+  itself is slow to fall: at `tt`, 27 °C it stayed high through a 3 µs fault
+  at 0.60 V with `vref` 50 % low. R3 reads `vref` at every instant `ready` is
+  high, so it is expected to be missed in the faults at the points where the
+  detector does not drop. After a fault the pin can release with `vref` still
+  recovering (−15 % at `tt`, 27 °C in the probe), at a full 1.2 V supply. A
+  release that follows a reference that is low is the hazard DR-0002 names;
+  here the supply is not low when it happens, but the band check fails and
+  is reported as failed.
+- **Loading.** `XQB`'s gate leaks into `vref`: A alone gives 0.5961 V at `ff`,
+  125 °C and 1.2 V, and 0.6003 V with the qualifier (+0.7 %). The pull-up
+  accounts for about 0.8 mV of that. Not corrected.
+- **The bench, not the circuit.** ngspice forces `trtol = 1` on every
+  transient of a deck that contains an XSPICE device, and the sibling's deck
+  has one (the `triangle` source that forces time points in the dip
+  windows). With A in the deck a cold 12 V/s ramp took about 140 s per trial
+  and 104 000 points. `sim/reset-path/loaded.py` forces the same time points
+  with four pulse sources that are parked outside every other transient.
 
 ## 7. Evidence
 

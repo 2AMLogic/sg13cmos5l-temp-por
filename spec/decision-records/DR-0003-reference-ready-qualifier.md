@@ -416,3 +416,22 @@ hold and its 12 V/s return) is graded on the `return` trace alone: its own initi
 state, hold, event log, steps and settled `vref`. The third dip of that trace is a
 flat rail, so the two histories differ and are not mixed. The `loaded` trace of the
 same dip is graded beside it and every disagreement is listed.
+
+### 7.5 The revised campaign: submitted, refused, no result
+
+The revised decks have **no campaign result**. On 2027-01-01 all 77 units (33
+`loaded`, 33 `return`, 11 `bypass`, fine return on) were submitted to the fleet
+as 12 jobs. Every launch was refused for capacity after a 600 s wait
+(`batch_no_capacity`, limit `shared_vcpu_budget`, and `batch_concurrency_cap`,
+limit `instance_cap`). A second launch of the `loaded` and `bypass` jobs had started
+none of them after 8 minutes and was stopped, and the queued jobs were cancelled.
+The grid was not run on the worker host. So:
+
+- 22 of the 33 points and 6 of the 11 controls have never had a verified run, and the
+  other 11 points and 5 controls only under the recorder that 7.4 corrects.
+- No transcript of the revised decks exists in the archive, and the graders of 7.4
+  are tested on synthetic measurements only.
+- Issue #25's matrix is not met and the issue stays open.
+
+To finish, from `sim/`: `RESET_PATH_FINE_RETURN=1 python3 reset-path/loaded.py submit OUT --detach`,
+then `collect OUT` and `record OUT ID` with the same setting.

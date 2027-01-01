@@ -25,6 +25,9 @@ R1_V, R2_V = 0.86, 0.955            # DR-0003: not ready below, ready from
 BAND = 0.02                         # A's own band, of the same transient's settled value
 RISE_MIN = base.RISE_MIN            # section 2.5: no startup release below 0.92 V
 NEVER = 9.0                         # loaded.extremes prints 10 for "never"
+#: No proposed row lets the comparator read good or the pin stay released below
+#: this supply: the lowest T3 rising trip less the widest T4 hysteresis (0.77 V).
+GOOD_FLOOR = base.RISE_MIN - base.HYS_MAX
 LABEL = base.LABEL
 #: (tag, label, bench) of every release edge scored against T8.
 RELEASES = (("ramp", "W-slow start", "trips"), ("fast", "W-fast start", "fast"),
@@ -158,13 +161,25 @@ def edges_score(v, keys=EDGES):
     return True if all(count is not None for count, _ in present) else None
 
 
+def held_good_score(v):
+    """True when the comparator or the pin is high anywhere on the W-slow round
+    trip with VDD under GOOD_FLOOR. The first-rise events cannot see a signal
+    that is already high when the window opens at 0.4 V, or one that never
+    falls on the descent; the extremes can."""
+    lows = [v.get("m_slow_cmp_min_vdd"), v.get("m_slow_pin_min_vdd")]
+    if all(low is None for low in lows):
+        return None
+    return any(low is not None and low < GOOD_FLOOR for low in lows)
+
+
 def control_score(v):
     """The bypassed unit must show an early "good": the comparator or the pin
-    high with VDD below 0.92 V on the cold W-slow start, or a round trip that
-    is not one release and one assertion."""
+    rising with VDD below 0.92 V on the cold W-slow start, either of them high
+    below GOOD_FLOOR anywhere on the round trip, or a round trip that is not
+    one release and one assertion."""
     cmp_at, pin_at = v.get("m_up_cmp_vdd"), v.get("m_up_pin_vdd")
     early = (cmp_at is not None and cmp_at < RISE_MIN) or (pin_at is not None and pin_at < RISE_MIN)
-    if early or base.sweep_score(v) is False:
+    if early or held_good_score(v) or base.sweep_score(v) is False:
         return True
     if cmp_at is None or base.sweep_score(v) is None:
         return None
@@ -196,6 +211,8 @@ def checks():
         ("R5, no release below 0.92 V, W-fast start", lambda v: floor_score(v, "fast")),
         ("R5, comparator not good below 0.92 V, W-slow start",
          lambda v: comparator_floor_score(v, "up")),
+        ("R5, comparator and pin never high below 0.77 V on the W-slow round trip",
+         lambda v: None if held_good_score(v) is None else not held_good_score(v)),
         ("R5, expected transition counts on every waveform", edges_score),
         ("T3, bisected rising trip, W-slow, 0.92 to 1.06 V", base.rising_score),
         ("T3, bisected rising trip, W-fast, 0.92 to 1.06 V",
@@ -383,13 +400,17 @@ def control_table(results):
     out = ["", "## Control: the gate bypassed", "",
            "`bypass` wires the comparator to A's `vref` and leaves everything else, the detector "
            "included, in the deck. It must show an early \"good\" on the cold W-slow start: the "
-           "comparator or the pin high with `VDD` below 0.92 V, or a round trip that is not one "
-           "release and one assertion. The row below each control is the same point with the "
-           "qualifier active, graded by the same functions.", "",
+           "comparator or the pin rising with `VDD` below 0.92 V, either of them high anywhere on "
+           f"the round trip with `VDD` below {GOOD_FLOOR:.2f} V (0.92 V less the widest hysteresis T4 "
+           "allows; this catches a signal that is already high when the window opens at 0.4 V, or "
+           "one that never falls on the descent), or a round trip that is not one release and one "
+           "assertion. The row below each control is the same point with the qualifier active, "
+           "graded by the same functions.", "",
            "| Unit | Comparator first good at (V) | `vref` error there | Pin leaves 0.20 V at (V) "
            "| Lowest VDD with comparator high (V) | Lowest VDD with pin high (V) "
-           "| Comparator / pin transitions | Comparator below 0.92 V | Pin below 0.92 V "
-           "| T4 count | Control |", "|---|---:|---:|---:|---:|---:|---|---|---|---|---|"]
+           "| Comparator / pin transitions | Comparator first rises below 0.92 V "
+           "| Pin first rises below 0.92 V | Either high below 0.77 V "
+           "| T4 count | Control |", "|---|---:|---:|---:|---:|---:|---|---|---|---|---|---|"]
     twins = {(u.corner, u.temp): (u, v) for u, v in results.items() if u.variant == "loaded"}
     tally = []
     for u, v in results.items():
@@ -397,7 +418,7 @@ def control_table(results):
             continue
         for unit, values, is_control in ((u, v, True), (*twins[u.corner, u.temp], False)):
             if not values:
-                out.append(f"| {unit.uid} | no verified run | | | | | | | | | |")
+                out.append(f"| {unit.uid} | no verified run | | | | | | | | | | |")
                 continue
             score = control_score(values)
             if is_control:
@@ -412,6 +433,7 @@ def control_table(results):
                 f"| {base.fmt(values.get('m_cmp_edges'), digits=0)} / {base.fmt(values.get('m_pin_edges'), digits=0)} "
                 f"| {LABEL[None if comparator_floor_score(values, 'up') is None else not comparator_floor_score(values, 'up')].replace('within', 'yes').replace('outside', 'no')} "
                 f"| {LABEL[None if floor_score(values, 'up') is None else not floor_score(values, 'up')].replace('within', 'yes').replace('outside', 'no')} "
+                f"| {({True: 'yes', False: 'no', None: 'unscored'})[held_good_score(values)]} "
                 f"| {LABEL[base.sweep_score(values)]} | {verdict} |")
     controls = sum(u.variant in loaded.CONTROL_VARIANTS for u in results)
     out += ["", f"{tally.count(True)} of {len(tally)} verified controls show the early good; "

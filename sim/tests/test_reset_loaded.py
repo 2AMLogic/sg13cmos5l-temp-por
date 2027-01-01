@@ -166,6 +166,14 @@ class ScorerTests(unittest.TestCase):
         # Extra transitions on the round trip are an early good as well.
         chatter = clean(m_cmp_cycle=0.0, m_cmp_edges=4.0)
         self.assertIs(loaded_record.control_score(chatter), True)
+        # Already high when the window opens at 0.4 V: no rising edge to find.
+        held = clean(m_slow_cmp_min_vdd=0.40, m_slow_pin_min_vdd=0.40)
+        self.assertIs(loaded_record.held_good_score(held), True)
+        self.assertIs(loaded_record.control_score(held), True)
+        # A clean descent keeps both high down to the falling trip, not below the floor.
+        self.assertIs(loaded_record.held_good_score(
+            clean(m_slow_cmp_min_vdd=0.892, m_slow_pin_min_vdd=0.892)), False)
+        self.assertIsNone(loaded_record.held_good_score({}))
         self.assertIsNone(loaded_record.control_score({}))
 
     def test_transition_counts_name_missing_and_extra(self):

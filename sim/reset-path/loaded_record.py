@@ -19,6 +19,7 @@ from pathlib import Path
 import loaded
 import record as base
 import run
+from harness.corners import FAMILIES, resolve_corners
 from harness.measurements import read_measurements as parse
 
 HERE = Path(__file__).resolve().parent
@@ -44,8 +45,13 @@ WAVES = (("up", "W-slow start", "m_slow_ref_final", None, "R"),
          ("4a", "0.60 V, 1 µs", "m_dip_ref_final", "rise1", ""),
          ("4b60", "0.60 V, 3 µs", "m_dip_ref_final", "rise2", "AR"),
          ("4bod", "V_fall − 50 mV, 3 µs", "m_dip_ref_final", "rise3", "AR"),
-         ("4c", "0.40 V, 100 µs, 12 V/s return", "m_dip_ref_final", "rise4", "AR"))
+         ("4c", "0.40 V, 100 µs, 12 V/s return", "m_4c_ref_final", "rise4", "AR"))
 STARTS = ("up", "fast", "start")
+FOURTH_WAVE = WAVES[-1]
+#: Every measurement of the fourth dip's window: its initial state, hold, event
+#: log, steps and return. `m_4c_ref_final` is the baseline `merged` gives it.
+FOURTH = ("m_4c_", "m_rel4_", "vrise_rel4")
+OTHER = "other_"                    # prefix of the same window in the trace that is not graded
 BAND_WAVES = tuple(w for w in WAVES if w[0] != "down")      # nothing is released on the descent
 NODES = (("rdy", "`ready`"), ("cmp", "comparator"), ("rel", "release"))
 
@@ -242,16 +248,43 @@ def ready_high_score(v, w):
     return None if high is None else high <= R2_V
 
 
-def floor_score(v, tag):
-    """No release with VDD below 0.92 V on a startup; unscored without a release."""
-    at = v.get(f"m_{tag}_pin_vdd")
-    return None if at is None else at >= RISE_MIN
+def pin_state(v, w):
+    """The pin when a window opens, under section 2.5: high, low or neither."""
+    pin, vdd = v.get(f"m_{w}_pin0"), v.get(f"m_{w}_vdd0")
+    if pin is None or vdd is None:
+        return None
+    if pin > run.VALID_LOW_V and pin >= 0.5 * vdd:
+        return "high"
+    return "low" if pin <= run.VALID_LOW_V else "neither"
 
 
-def comparator_floor_score(v, tag):
-    """The comparator's own first "good", separately from the pin."""
-    at = v.get(f"m_{tag}_cmp_vdd")
-    return None if at is None else at >= RISE_MIN
+def first_high_score(v, w, key, extreme):
+    """Every rise of one node in a startup window at 0.92 V or above, and the
+    node not high below it. One reading below is a miss whatever is missing;
+    within needs the whole log, the extreme and at least one rise."""
+    seen = [v.get(f"m_{w}_{key}{n}_vdd") for n in range(1, loaded.LOGGED + 1)]
+    lowest = v.get(f"m_{w}_{extreme}_min_vdd")
+    if any(at is not None and at < RISE_MIN for at in (*seen, lowest)):
+        return False
+    events = logged(v, w, key)
+    return True if events and lowest is not None else None
+
+
+def floor_score(v, w):
+    """No release below 0.92 V on a startup, read at section 2.5's released high.
+    A pin already released when the window opens at 0.4 V is a release below the
+    floor. Leaving 0.20 V early is not a release; `floor_table` lists it apart."""
+    state = pin_state(v, w)
+    if state == "high":
+        return False
+    score = first_high_score(v, w, "rel", "pin")
+    return None if score and state is None else score
+
+
+def comparator_floor_score(v, w):
+    """The comparator's own "good", separately from the pin; the extreme covers
+    an output that is already high when the window opens."""
+    return first_high_score(v, w, "cmp", "cmp")
 
 
 def pin_sequence(v, w):
@@ -261,12 +294,10 @@ def pin_sequence(v, w):
     into released high, A an arrival at valid low from anywhere but valid low.
     A return to 0.20 V with no release since the last A is the end of an
     excursion out of valid low, listed apart and not a transition."""
-    pin, vdd = v.get(f"m_{w}_pin0"), v.get(f"m_{w}_vdd0")
+    initial = pin_state(v, w)
     asserts, releases = logged(v, w, "ast"), logged(v, w, "rel")
-    if pin is None or vdd is None or asserts is None or releases is None:
+    if initial is None or asserts is None or releases is None:
         return None
-    high = pin > run.VALID_LOW_V and pin >= 0.5 * vdd
-    initial = "high" if high else "low" if pin <= run.VALID_LOW_V else "neither"
     sequence, excursions, low = [], [], initial == "low"
     merged = [("A", e["at"], e["vdd"]) for e in asserts] + [("R", e["at"], e["vdd"]) for e in releases]
     for event in sorted(merged, key=lambda e: e[1]):
@@ -305,13 +336,27 @@ def sequence_score(v, wave):
 
 
 def all_sequences_score(v):
+    """Every waveform. A miss in the fourth dip's other trace is a miss here too."""
+    other = other_trace(v)
+    if other and sequence_score(other, FOURTH_WAVE) is False:
+        return False
     scores = [sequence_score(v, wave) for wave in WAVES]
     return False if False in scores else None if None in scores else True
+
+
+def step_score(v, vc):
+    """T6 / T7 on the 0.4 V step. A `return` deck has no V_fall, so it does not
+    print the maximum after the deadline; an assertion inside the deadline with
+    no rise through 0.20 V before the return is the same statement."""
+    return base.step_timing_score(v, vc) if "m_4c_max" in v else base.fault_score(v, vc, "4c")
 
 
 def excursion_score(v):
     """True when no waveform shows the pin leaving valid low without a release."""
     found = [pin_sequence(v, w) for w, *_ in WAVES]
+    other = other_trace(v)
+    if other and (pin_sequence(other, "4c") or (None, None, None))[2]:
+        return False
     if any(f is not None and f[2] for f in found):
         return False
     return None if None in found else True
@@ -392,8 +437,8 @@ def checks():
            f"comparator good and release: {w[1]}", lambda v, w=w: band_score(v, w)) for w in BAND_WAVES),
         *((f"Low side only, A not under its band at comparator good and release: {w[1]}",
            lambda v, w=w: band_score(v, w, low_only=True)) for w in BAND_WAVES),
-        ("R5, no release below 0.92 V, W-slow start", lambda v: floor_score(v, "up")),
-        ("R5, no release below 0.92 V, W-fast start", lambda v: floor_score(v, "fast")),
+        *((f"R5, no release (§2.5 released high) below 0.92 V: {w[1]}", lambda v, w=w: floor_score(v, w[0]))
+          for w in WAVES if w[0] in STARTS),
         ("R5, comparator not good below 0.92 V, W-slow start",
          lambda v: comparator_floor_score(v, "up")),
         ("R5, comparator and pin never high below 0.77 V on the W-slow round trip",
@@ -414,27 +459,61 @@ def checks():
     listed += [
         ("T6, 3 µs fault at 0.60 V (reported)", lambda v, vc: base.fault_score(v, vc, "4b60")),
         ("T6, 3 µs fault at V_fall − 50 mV (reported)", lambda v, vc: base.fault_score(v, vc, "4bod")),
-        ("T6 / T7, step to 0.4 V (reported)", base.step_timing_score),
+        ("T6 / T7, step to 0.4 V (reported)", step_score),
     ]
     return listed + [(f"T8, {label}", lambda v, vc, tag=tag: t8_score(v, vc, tag))
                      for tag, label, _ in RELEASES]
 
 
+def fourth_window(v):
+    """One trace's fourth dip, with that trace's own settled `vref`."""
+    return {**{k: x for k, x in v.items() if k.startswith(FOURTH)},
+            **({"m_4c_ref_final": v["m_dip_ref_final"]} if "m_dip_ref_final" in v else {})}
+
+
 def merged(results):
-    """The `loaded` units, with the 12 V/s return's T8 readings taken from the same
-    point's `return` unit when that one is verified. Without it the coarse
-    return stays in the tables and T8 on that edge cannot be within."""
+    """The `loaded` units, each with one whole trace of the fourth dip.
+
+    The same point's `return` unit replaces the **entire** window when it is
+    verified: initial state, hold, relapse, event log, steps, baseline and
+    return. Its history differs (the third dip is a flat rail), so nothing of
+    the two traces is mixed. The coarse window is kept under `other_`, graded
+    by the same functions, and listed by `fourth_table`. `m_vfall`, which only
+    the `loaded` deck sweeps, is the sample's and times both."""
     fine = {(u.corner, u.temp): v for u, v in results.items() if u.variant == "return"}
     out = {}
     for u, v in results.items():
         if u.variant != "loaded":
             continue
         better = fine.get((u.corner, u.temp)) if v else None
-        if better:
-            kept = {k: x for k, x in v.items() if not k.startswith(("m_rel4_", "vrise_rel4"))}
-            v = {**kept, **{k: x for k, x in better.items() if k.startswith(("m_rel4_", "vrise_rel4"))}}
+        if v:
+            own = fourth_window(v)
+            v = {**{k: x for k, x in v.items() if k not in own}, **(fourth_window(better) if better else own),
+                 **({OTHER + k: x for k, x in own.items()} if better else {})}
         out[u] = v
     return out
+
+
+def other_trace(v):
+    """The unit with the ungraded trace of its fourth dip in place, or None
+    when only one trace exists."""
+    own = {k.removeprefix(OTHER): x for k, x in v.items() if k.startswith(OTHER)}
+    if not own:
+        return None
+    return {**{k: x for k, x in v.items() if not k.startswith((*FOURTH, OTHER))}, **own}
+
+
+FOURTH_CHECKS = (("transitions", lambda v, vc: sequence_score(v, FOURTH_WAVE)),
+                 ("band", lambda v, vc: band_score(v, FOURTH_WAVE)),
+                 ("T6 / T7", step_score), ("T8", lambda v, vc: t8_score(v, vc, "rel4")))
+
+
+def conflicts(v, vc):
+    """Checks that one trace of the fourth dip passes and the other fails."""
+    other = other_trace(v)
+    if other is None:
+        return None
+    return [name for name, check in FOURTH_CHECKS if {check(v, vc), check(other, vc)} == {True, False}]
 
 
 def summary(results):
@@ -583,12 +662,12 @@ def dip_table(rows):
                 verdict = f"T5 {LABEL[base.immunity_score(v)]}"
                 bottom, delay = v.get("m_4a_min") and run.IMMUNITY_V, None
             elif tag == "4c":
-                verdict = f"T6 / T7 {LABEL[base.step_timing_score(v, u.vdd)]}"
+                verdict = f"T6 / T7 {LABEL[step_score(v, u.vdd)]}"
                 bottom, delay = v.get("m_4c_vdd"), base.assertion_delay(v, u.vdd, tag)
             else:
                 verdict = f"T6 {LABEL[base.fault_score(v, u.vdd, tag)]}"
                 bottom, delay = v.get(f"m_{tag}_vdd"), base.assertion_delay(v, u.vdd, tag)
-            rel = f"rel{i}"
+            rel, final = f"rel{i}", next(w[2] for w in WAVES if w[0] == tag)
             leaving, high = t8_bounds(v, u.vdd, rel) if i > 1 else (None, None)
             t8 = LABEL[t8_score(v, u.vdd, rel)] if i > 1 else "n/a"
             out.append(
@@ -596,7 +675,7 @@ def dip_table(rows):
                 f"| {volts(v.get(f'm_{tag}_ref_min'))} / {volts(v.get(f'm_{tag}_ref_max'))} "
                 f"| {volts(v.get(f'm_{tag}_assert_vdd'))} | {micro(delay)} | {verdict} "
                 f"| {volts(v.get(f'm_{rel}_cmp_vdd'))} | {volts(v.get(f'm_{rel}_pin_vdd'))} "
-                f"| {pct(error(v, f'm_{rel}_pin_ref', 'm_dip_ref_final'))} | {interval(leaving, 1e6)} | {interval(high, 1e6)} | {t8} |")
+                f"| {pct(error(v, f'm_{rel}_pin_ref', final))} | {interval(leaving, 1e6)} | {interval(high, 1e6)} | {t8} |")
     return out
 
 
@@ -630,6 +709,50 @@ def transition_table(rows):
             out.append(f"| {point(u)} | {name} | {' '.join(expected) or 'none'} | {initial} | {listed} "
                        f"| {'n/a' if excursions is None else event_text(excursions, since[w])} | {counts} "
                        f"| {LABEL[sequence_score(v, wave)]} |")
+    return out
+
+
+def floor_table(rows):
+    """R5's floor on the three starts, with the pin leaving 0.20 V beside it."""
+    out = ["", "## Release floor on the three starts (R5)", "",
+           "A release is §2.5's released high (`RST_N` ≥ 0.5 × `VDD` and above 0.20 V). A pin already there "
+           "when the window opens at 0.4 V is a release below the 0.92 V floor. The pin first leaving "
+           "0.20 V is reported and decides nothing; a missing log or initial state is unscored.", "",
+           "| Point | Start | Pin at 0.4 V | First leaves 0.20 V at VDD (V) | Released high at VDD (V) "
+           "| Lowest VDD with the pin released (V) | Floor |", "|---|---|---|---:|---|---:|---|"]
+    for u, v in rows:
+        for w, name, *_ in (wave for wave in WAVES if wave[0] in STARTS):
+            events = logged(v, w, "rel")
+            listed = "no complete log" if events is None else ", ".join(volts(e["vdd"]) for e in events) or "none"
+            out.append(f"| {point(u)} | {name} | {pin_state(v, w) or 'n/a'} | {volts(v.get(f'm_{w}_lv1_vdd'))} "
+                       f"| {listed} | {volts(v.get(f'm_{w}_pin_min_vdd'))} | {LABEL[floor_score(v, w)]} |")
+    return out
+
+
+def fourth_table(rows):
+    """Both traces of the fourth dip where both exist, each graded whole."""
+    fall = run.dips_wave(loaded.VDD_V).marks["fall4"][0]
+    pairs = [(u, v, other_trace(v)) for u, v in rows]
+    pairs = [(u, v, other) for u, v, other in pairs if other]
+    out = ["", "## Fourth dip: the two traces side by side", ""]
+    if not pairs:
+        return [*out, "No point has both traces: every fourth dip above is the `loaded` unit's own."]
+    out += ["Every verdict elsewhere on the 0.40 V dip and its 12 V/s return is the `return` unit's, for the whole "
+            "window. The `loaded` unit traced the same dip with a 2 µs return and a real third dip "
+            "before it. It is graded here by the same functions and is never mixed in; a wrong sequence "
+            "or an excursion in it still fails the all-waveform rows. A conflict is a check one trace "
+            "passes and the other fails.", "",
+            "| Point | Trace | Pin at the fall | Settled `vref` (V) | Largest step, hold / return (µs) "
+            "| Transitions (from the fall) | Transitions | Band | T6 / T7 | T8 | Conflict |",
+            "|---|---|---|---:|---|---|---|---|---|---|---|"]
+    for u, v, other in pairs:
+        differ = ", ".join(conflicts(v, u.vdd)) or "none"
+        for name, trace in (("`return`, graded", v), ("`loaded`", other)):
+            found = pin_sequence(trace, "4c")
+            verdicts = " | ".join(LABEL[check(trace, u.vdd)] for _, check in FOURTH_CHECKS)
+            out.append(f"| {point(u)} | {name} | {pin_state(trace, '4c') or 'n/a'} | {volts(trace.get('m_4c_ref_final'))} "
+                       f"| {micro(trace.get('m_4c_hold_step'))} / {micro(trace.get('m_rel4_step'))} "
+                       f"| {'no complete log' if found is None else event_text(found[1], fall)} | {verdicts} | {differ} |")
     return out
 
 
@@ -678,6 +801,27 @@ def control_table(results):
     return out
 
 
+def in_t_set(u) -> bool:
+    """Section 2.2's T-set at k_C = 1 is G81: nine corners with at most one
+    family off typical, on `cap_typ`. The all-family joints are not in it."""
+    sections, typical = (dict(zip(FAMILIES, resolve_corners([name])[0].sections)) for name in (u.corner, "tt"))
+    off = [family for family in FAMILIES if sections[family] != typical[family]]
+    return loaded.KC == 1.0 and len(off) <= 1 and "cap" not in off
+
+
+def section_lines() -> list[str]:
+    """The model sections each corner of the grid loads, from the corner table."""
+    out = []
+    for at, family in enumerate(FAMILIES):
+        users: dict[str, list[str]] = {}
+        for corner in resolve_corners(list(loaded.CORNERS)):
+            users.setdefault(corner.sections[at], []).append(corner.name)
+        out.append(f"  - `{Path(run.PDK['family_libs'][family]).name}`: "
+                   + "; ".join(f"`{section}` at {', '.join(f'`{c}`' for c in names)}"
+                               for section, names in users.items()) + ".")
+    return out
+
+
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -687,6 +831,8 @@ def markdown(results, unfinished, jobs, aborted, record_id, subset_reason=None) 
     fine = [v for u, v in results.items() if u.variant == "return"]
     ran, total = sum(bool(v) for v in results.values()), len(results)
     points = sum(u.variant == "loaded" for u in results)
+    asked = [u for u in results if u.variant == "loaded" and in_t_set(u)]
+    extra = [u for u in results if u.variant == "loaded" and not in_t_set(u)]
     missing = [u.uid for u, v in results.items() if not v]
     out = [f"# Record {record_id}: por_reset on candidate A with the reference-ready qualifier", ""]
     if ran < total:
@@ -713,8 +859,9 @@ def markdown(results, unfinished, jobs, aborted, record_id, subset_reason=None) 
         f"then, with the same setting, `python3 reset-path/loaded.py record OUT {record_id}`.",
         f"- Grid: {len(loaded.CORNERS)} corners (`{'`, `'.join(loaded.CORNERS)}`) × −40 / 27 / 125 °C, "
         f"{sum(u.variant == 'loaded' for u in results)} `loaded` units; the `bypass` control at "
-        f"{loaded.CONTROL_TEMP} °C, {sum(u.variant == 'bypass' for u in results)} units. Sections "
-        "of `cornerMOSlv.lib`, `cornerRES.lib`, `cornerPNP.lib` and `cornerCAP.lib` (`cap_typ`).",
+        f"{loaded.CONTROL_TEMP} °C, {sum(u.variant == 'bypass' for u in results)} units. Model sections by corner "
+        "(`cap_bcs` and `cap_wcs` include the same model files as `cap_typ` and add no spread, spec section 2.2):",
+        *section_lines(),
         f"- Supply: every waveform ends at {loaded.VDD_V:g} V from an ideal source; 1.08 and 1.32 V were not run.",
         f"- Capacitor scale k_C = {loaded.KC:g} only: `XCF` and `XC2` at their committed size. The "
         "qualifier's `XCD` is at its committed size too, and the bench has no scale for it.",
@@ -731,17 +878,20 @@ def markdown(results, unfinished, jobs, aborted, record_id, subset_reason=None) 
         + (f"The `return` units run the same circuit and dips again with that return at 10 ns and its own "
            f"16-halving bracket, in decks of their own because of their length; "
            f"{sum(bool(v) for v in fine)} of {len(fine)} are verified. T8 on that edge reads them, and is "
-           "unscored for resolution at a point without one. Their third dip is a flat rail." if fine else
+           "unscored for resolution at a point without one. Their third dip is a flat rail, so the whole fourth "
+           "window is read from one trace or the other, never from both." if fine else
            "Fine return **off**: T8 on that edge is unscored for resolution."),
         base.verified_unit_line([u.uid for u, v in results.items() if v]),
         "", f"## Counts (`loaded`, {len(rows)} verified of {points} points)", "", *summary(results), "",
         *readiness_table(rows), *slow_table(rows), *fast_table(rows), *dip_table(rows),
-        *transition_table(rows), *control_table(results),
+        *floor_table(rows), *transition_table(rows), *fourth_table(rows), *control_table(results),
         "", "## Not covered", "",
         "- Supplies of 1.08 and 1.32 V, k_C 0.794 and 1.206, the joint `ss`/`ff` × resistor "
         "extremes and the `W-100us`, `W-1ms`, `W-10ms` ramps of the T-set: not run. T3, T4 and T8 "
-        f"have a verified unit at {len(rows)} of the T-set's 315 points ({points} were asked for) and are "
-        "read on two of its five rates.",
+        f"have a verified unit at {sum(in_t_set(u) for u, _ in rows)} of the T-set's 315 points ({len(asked)} were "
+        f"asked for) and are read on two of its five rates. The other {points - len(asked)} points asked for "
+        f"(`{'`, `'.join(dict.fromkeys(u.corner for u in extra))}`, {sum(not in_t_set(u) for u, _ in rows)} verified) "
+        "move every family at once at nominal k_C; they are extra to the T-set.",
         "- Monte Carlo: not run. No mismatch is modelled, and `pnpMPA` has no mismatch model.",
         "- `D-cold` (the pause at 0.4 V), the 10 pF-only load, `D-recover` and the 10 ns and 1 ns "
         "`D-short` edges: not run.",

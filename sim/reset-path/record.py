@@ -822,8 +822,8 @@ def markdown(results: dict, unfinished: dict, backends: dict, record_id: str,
                        f"Diagnostic in `{record_id}/{detail['file']}`.")
         out.append("")
     out += [
-        "Issue #4. The SG13G2 reset path with its two MIM capacitors replaced by "
-        "`cap_cmomf`, characterised against proposed spec rows T3 to T8 with an **ideal** "
+        f"Issue #4. The SG13G2 reset path with its two MIM capacitors replaced by "
+        f"`{run.port.CAPACITOR}` and {len(divider_differences())} divider resistors rescaled, characterised against proposed spec rows T3 to T8 with an **ideal** "
         "reference. Schematic devices, no mismatch, no layout parasitics. Nothing here is "
         "graded against a ratified bound, and a miss is a result to record, not a reason to "
         "move a bound.",
@@ -831,9 +831,11 @@ def markdown(results: dict, unfinished: dict, backends: dict, record_id: str,
         "## Provenance", "",
         f"- DUT `design/por_reset.spice`, SHA-256 `{netlist_sha}`: "
         f"2AMLogic/sg13g2-temp-por `design/por_reset.spice` at `{run.port.SOURCE_COMMIT}` "
-        f"(SHA-256 `{run.port.SOURCE_SHA256}`), with only `XCF` and `XC2` changed "
+        f"(SHA-256 `{run.port.SOURCE_SHA256}`), with only "
+        f"{', '.join(f'`{d[0]}`' for d in run.port.DIFFERENCES)} changed "
         "(`python3 reset-path/port.py check`).",
         *capacitor_bullets(),
+        *divider_bullets(),
         verified_unit_line([u.uid for u, values in results.items() if values]),
         f"- Ideal reference {run.VREF_V:g} V, starts at {run.T_REF_S:g} s and rises over "
         f"{run.T_REF_RISE_S*1e6:g} µs. The comparator bias comes from the DUT.",
@@ -922,20 +924,40 @@ def markdown(results: dict, unfinished: dict, backends: dict, record_id: str,
     return "\n".join(out)
 
 
+def capacitor_differences() -> list[tuple]:
+    return [d for d in run.port.DIFFERENCES if d[0] in run.port.CAPACITOR_LINES]
+
+
+def divider_differences() -> list[tuple]:
+    return [d for d in run.port.DIFFERENCES if d[0] in run.port.DIVIDER_LINES]
+
+
+def drawn_area(line: str) -> float:
+    """Drawn w x l of a device line, in um^2."""
+    size = dict(re.findall(r"\b([wl])=([\d.]+)u\b", line))
+    return float(size["w"]) * float(size["l"])
+
+
 def capacitor_bullets() -> list[str]:
     """The capacitor choice with its area and leakage, from port.py."""
-    cap = run.port.DIFFERENCES
+    caps = capacitor_differences()
+    mim, mom = (sum(drawn_area(d[i]) for d in caps) for i in (1, 2))
     return [
         f"- Capacitors: `{run.port.CAPACITOR}` on Metal1-Metal4 (`mmin=1`, `mmax=4`), "
         f"{run.port.AREACAP_FF_UM2:g} fF/µm² by its wrapper's formula (simulation-derived, "
         "not silicon).",
-        *[f"  - `{d[0]}`: {d[3]}." for d in cap],
-        f"  - Total MoM area {48.63 * 48.63 + 38.92 * 38.92:.0f} µm² against "
-        f"{45 * 45 + 36 * 36:.0f} µm² of MIM, +{(48.63 * 48.63 + 38.92 * 38.92) / (45 * 45 + 36 * 36) - 1:.1%}. "
+        *[f"  - `{d[0]}`: {d[3]}." for d in caps],
+        f"  - Total MoM area {mom:.0f} µm² against {mim:.0f} µm² of MIM, +{mom / mim - 1:.1%}. "
         f"Leakage: the model's fixed {run.port.GLEAK_S:g} S across each instance "
         "(a solver concession in `cap_cmomf.va`, not process data), 2.4 pA in all at 1.2 V "
         "against the 6.3 µA the path draws.",
     ]
+
+
+def divider_bullets() -> list[str]:
+    """The rescaled resistors of the supply divider, from port.py."""
+    return [f"- Supply divider: {len(divider_differences())} `rppd` resistors rescaled for a "
+            f"{run.VREF_V:g} V reference.", *[f"  - `{d[0]}`: {d[3]}." for d in divider_differences()]]
 
 
 def write_record(out_dir: Path, record_id: str, subset_reason: str | None = None) -> None:

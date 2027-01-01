@@ -55,6 +55,10 @@ python3 reset-path/loaded.py collect _build/fine-N            # its finished job
   bracket. At the archived throughput that trace takes 40 minutes or more a
   unit and can hit the unit timeout at the cold points, so it has decks of its
   own: a `return` unit that times out leaves one T8 edge unscored, not a point.
+  Where it finished, the recorder grades the **whole** fourth dip on it (initial
+  state, hold, log, steps, settled `vref`, return); its third dip is a flat rail,
+  so nothing is mixed with the `loaded` trace. That trace's fourth dip is graded
+  beside it, and a check that one passes and the other fails is listed.
 - **11 `bypass` units**, −40 °C: the comparator reads A's `vref` directly, so
   only the qualifier is removed. The recorder must find an early "good" there.
 - `ready`, the comparator's decision (`xdut.cmp`) and `RST_N` are measured
@@ -68,10 +72,12 @@ python3 reset-path/loaded.py collect _build/fine-N            # its finished job
   around the release and the bisection continues to 10.7 µV, since 2.7 mV is
   228 µs at 12 V/s. `record.py` is the sibling's scorer and reads the 1 µs
   floor where the pin leaves 0.20 V, as that repository's row 4d words it.
+- R5's 0.92 V floor is read at released high on all three starts, and a pin
+  already released at 0.4 V fails it. Leaving 0.20 V early is reported apart.
 - The `bypass` control passes only on a comparator or pin measured high on the
   way up with `VDD` below 0.92 V, 0.4 V included.
 - Records `20270101-162753-49e5cf0` and `20270101-164614-fd7c928` predate these
-  three rules; DR-0003 section 7.4 says which of their verdicts not to use.
+  rules; DR-0003 section 7.4 says which of their verdicts not to use.
 - The sibling's deck forces time points in the dip windows with an XSPICE
   `triangle` source. ngspice then runs **every** transient of the deck at
   `trtol = 1`, which made a cold 12 V/s ramp with A about twenty times

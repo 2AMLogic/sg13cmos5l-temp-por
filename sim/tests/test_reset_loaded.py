@@ -47,7 +47,8 @@ def clean(**changes) -> dict:
                  rel=[(0.0802, 0.9621, 0.560)], lv=[(0.0802, 0.9621)], low=("rdy", "cmp", "rel"))
     values = {
         "m_slow_rdy_min_vdd": 0.90, "m_slow_nrdy_max_vdd": 0.93, "m_slow_ref_final": 0.560,
-        "m_fast_ref_final": 0.560, "m_dip_ref_final": 0.560,
+        "m_fast_ref_final": 0.560, "m_dip_ref_final": 0.560, "m_4c_ref_final": 0.560,
+        "m_fast_cmp_min_vdd": 0.962, "m_fast_pin_min_vdd": 0.9621, "m_start_pin_min_vdd": 0.9621,
         "m_slow_cmp_min_vdd": 0.892, "m_slow_pin_min_vdd": 0.892,
         "m_up_cmp_min_vdd": 0.962, "m_up_pin_min_vdd": 0.9621,
         "m_down_cmp_min_vdd": 0.892, "m_down_pin_min_vdd": 0.892,
@@ -67,6 +68,12 @@ def clean(**changes) -> dict:
 
 class GridTests(unittest.TestCase):
     def test_grid_is_the_reset_ref_33_points_and_a_cold_control(self):
+        # Both grids, whatever RESET_PATH_FINE_RETURN the tests run under.
+        for fine in (True, False):
+            with self.subTest(fine=fine), mock.patch.object(run, "FINE_RETURN", fine):
+                self.check_grid(fine)
+
+    def check_grid(self, fine):
         units = loaded.units()
         points = [(u.corner, u.temp) for u in units if u.variant == "loaded"]
         self.assertEqual(points, [(c, t) for c in campaign.CORNERS for t in campaign.TEMPS])
@@ -74,9 +81,9 @@ class GridTests(unittest.TestCase):
         control = [u for u in units if u.variant == "bypass"]
         self.assertEqual([(u.corner, u.temp) for u in control],
                          [(c, -40) for c in campaign.CORNERS])
-        self.assertEqual([(u.corner, u.temp) for u in units if u.variant == "return"], points)
-        with mock.patch.object(run, "FINE_RETURN", False):
-            self.assertEqual({u.variant for u in loaded.units()}, {"loaded", "bypass"})
+        self.assertEqual([(u.corner, u.temp) for u in units if u.variant == "return"],
+                         points if fine else [])
+        self.assertEqual(len(units), 77 if fine else 44)
         self.assertEqual({u.vdd for u in units}, {1.2})
         self.assertEqual(len({u.uid for u in units}), len(units))
 
@@ -148,6 +155,17 @@ class DeckTests(unittest.TestCase):
         circuit = [ln for ln in self.lines if ln.startswith("X")]
         self.assertEqual([ln for ln in fine.splitlines() if ln.startswith("X")], circuit)
 
+    def test_the_decks_measure_what_the_floor_and_the_fourth_dip_read(self):
+        fine = loaded.deck(run.unit("return", "fs", -40, 1.2))
+        for key in ("m_4c_pin0", "m_4c_vdd0", "m_4c_n_rel", "m_4c_n_ast", "m_4c_rdy1_ref", "m_4c_cmp_min",
+                    "m_4c_start", "m_4c_t", "m_4c_lo", "m_4c_vdd", "m_4c_relapse", "m_4c_hold_step",
+                    "m_rel4_step", "m_rel4_high", "m_rel4_end", "m_dip_ref_final"):
+            for deck in (self.deck, fine):
+                self.assertIn(f"{key} ", deck, key)
+        for w in loaded_record.STARTS:
+            for key in ("pin0", "vdd0", "n_rel", "rel1_vdd", "lv1_vdd", "pin_min_vdd"):
+                self.assertIn(f"m_{w}_{key} ", self.deck, key)
+
     def test_deck_is_reproducible_and_carries_its_fingerprint(self):
         self.assertEqual(self.deck, loaded.deck(self.unit))
         self.assertIn(f"echo {loaded.MARKER} ", self.deck)
@@ -177,7 +195,9 @@ class ScorerTests(unittest.TestCase):
         v = clean()
         self.assertTrue(loaded_record.r1_score(v))
         self.assertTrue(loaded_record.r2_score(v))
-        self.assertTrue(loaded_record.floor_score(v, "up"))
+        for w in loaded_record.STARTS:
+            self.assertTrue(loaded_record.floor_score(v, w), w)
+        self.assertTrue(loaded_record.comparator_floor_score(v, "up"))
         self.assertIs(loaded_record.control_score(v), False)
         self.assertTrue(loaded_record.all_sequences_score(v))
         self.assertTrue(loaded_record.excursion_score(v))
@@ -279,7 +299,35 @@ class ScorerTests(unittest.TestCase):
         self.assertIs(loaded_record.control_score(clean(m_up_cmp_min_vdd=0.85)), True)
         self.assertIsNone(loaded_record.control_score({}))
         self.assertIsNone(loaded_record.control_score({"m_up_cmp_min_vdd": 10.0}))
-        self.assertIs(loaded_record.comparator_floor_score(clean(m_up_cmp_vdd=0.85), "up"), False)
+        self.assertIs(loaded_record.comparator_floor_score(clean(m_up_cmp1_vdd=0.85), "up"), False)
+        # Already good at 0.4 V, then good again at 1.02 V: the first rise alone would pass.
+        self.assertIs(loaded_record.comparator_floor_score(
+            clean(m_up_cmp1_vdd=1.02, m_up_cmp_min_vdd=0.40), "up"), False)
+
+    def test_the_release_floor_reads_released_high_and_the_initial_state(self):
+        for w in loaded_record.STARTS:
+            with self.subTest(w):
+                # Leaves 0.20 V at 0.800 V, released high at 0.986 V: not a release below the floor.
+                early = clean(**{f"m_{w}_pin_vdd": 0.800, f"m_{w}_lv1_vdd": 0.800,
+                                 f"m_{w}_rel1_vdd": 0.986, f"m_{w}_pin_min_vdd": 0.986})
+                self.assertIs(loaded_record.floor_score(early, w), True)
+                # Released at 0.40 V, asserted, released again at 1.020 V.
+                held = clean(**{f"m_{w}_pin0": 0.39, f"m_{w}_pin_vdd": 1.020, f"m_{w}_rel1_vdd": 1.020,
+                                f"m_{w}_pin_min_vdd": 1.020})
+                self.assertIs(loaded_record.floor_score(held, w), False)
+                self.assertIs(loaded_record.floor_score(clean(**{f"m_{w}_rel1_vdd": 0.90}), w), False)
+                # A logged miss stands on an incomplete log; nothing else does.
+                self.assertIs(loaded_record.floor_score({f"m_{w}_rel1_vdd": 0.90}, w), False)
+                for key in ("pin0", "vdd0", "n_rel", "rel1_vdd", "rel1_at", "pin_min_vdd"):
+                    v = clean()
+                    del v[f"m_{w}_{key}"]
+                    self.assertIsNone(loaded_record.floor_score(v, w), key)
+                never = clean(**window(w, pin0=0.0, vdd0=0.4), **{f"m_{w}_pin_min_vdd": 10.0})
+                self.assertIsNone(loaded_record.floor_score(never, w))
+        labels = [label for label, _ in loaded_record.checks() if "released high) below 0.92 V" in label]
+        self.assertEqual(len(labels), 3)
+        text = "\n".join(loaded_record.floor_table([(run.unit("loaded", "tt", 27, 1.2), clean(m_up_lv1_vdd=0.8))]))
+        self.assertIn("| W-slow start | low | 0.8000 | 0.9621 | 0.9621 | within |", text)
 
     def test_t8_reads_released_high_for_both_limits(self):
         # Leaves 0.20 V 0.8 us after the trip, reaches half-rail at 1.2 us.
@@ -325,31 +373,112 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("worker PDK stamp `store:abc`", lines[2])
         self.assertEqual(loaded_record.shard_facts({}), [])
 
-    def test_the_fine_return_replaces_only_that_edge(self):
+    #: What T8 and T6 / T7 read on the fourth dip, for a clean trace at the 10 ns step.
+    def timed(self, **changes) -> dict:
+        a, b = MARKS["fall4"][0], MARKS["rise4"][0]
+        rise = b + (0.96 - 0.4) / run.QS_RATE
+        values = {**fault("4c", 4, rel=[(rise + 5e-6, 0.96, 0.560)], lv=[(rise + 4e-6, 0.96)],
+                          cmp=[(rise, 0.96, 0.560)], rdy=[(b + 0.04, 0.88, 0.560)]),
+                  "m_4c_start": 0.6, "m_4c_t": a + 1.5e-6, "m_4c_lo": 0.0, "m_4c_vdd": 0.4,
+                  "m_4c_hold_step": 1e-8, "m_rel4_step": 1e-8, "m_rel4_start": 0.0, "m_rel4_end": 0.6,
+                  "m_rel4_t": rise + 4e-6, "m_rel4_high": rise + 5e-6,
+                  "vrise_rel4_lo": 0.96 - 5e-6, "vrise_rel4_hi": 0.96 + 5e-6, "m_dip_ref_final": 0.560}
+        values.update(changes)
+        return values
+
+    def relapsed(self) -> dict:
+        """A-R-A-R: released at 0.40 V inside the hold, then a return in time."""
+        a = MARKS["fall4"][0]
+        good = self.timed()
+        last = (good["m_4c_rel1_at"], 0.96, 0.560)
+        log = fault("4c", 4, ast=[(a + 1.5e-6, 0.4), (a + 7.2e-6, 0.4)], rel=[(a + 6.8e-6, 0.4, 0.08), last],
+                    lv=[(a + 6.8e-6, 0.4), (last[0] - 1e-6, 0.96)])
+        return self.timed(**log, m_4c_relapse=a + 6.8e-6)
+
+    FOURTH_GRADES = ("transitions", "band", "T6 / T7", "T8")
+
+    def grades(self, v):
+        found = dict(loaded_record.FOURTH_CHECKS)
+        return [found[name](v, 1.2) for name in self.FOURTH_GRADES]
+
+    def test_the_fourth_dip_is_graded_on_one_whole_trace(self):
         point, fine = run.unit("loaded", "tt", 27, 1.2), run.unit("return", "tt", 27, 1.2)
-        v = clean(m_rel4_step=2e-6, m_rel4_again=0.07)
-        found = loaded_record.merged({point: v, fine: {"m_rel4_step": 1e-8, "m_dip2_step": 9.0}})
-        self.assertEqual(found[point]["m_rel4_step"], 1e-8)
-        self.assertNotIn("m_rel4_again", found[point])
-        self.assertNotIn("m_dip2_step", found[point])
-        self.assertEqual(loaded_record.merged({point: v, fine: {}})[point], v)
+        coarse = clean(m_vfall=0.890, **self.timed())
+        self.assertEqual(self.grades(loaded_record.merged({point: coarse, fine: {}})[point]), [True] * 4)
+        # Clean coarse A-R, fine A-R-A-R with a release at 0.40 V in the hold.
+        v = loaded_record.merged({point: coarse, fine: self.relapsed()})[point]
+        self.assertEqual(self.grades(v), [False] * 4)
+        self.assertEqual(self.grades(loaded_record.other_trace(v)), [True] * 4)
+        self.assertEqual(loaded_record.conflicts(v, 1.2), list(self.FOURTH_GRADES))
+        self.assertIs(loaded_record.all_sequences_score(v), False)
+        # The reverse: the graded window is clean, the coarse miss stays visible.
+        bad = clean(m_vfall=0.890, **self.relapsed())
+        v = loaded_record.merged({point: bad, fine: self.timed()})[point]
+        self.assertEqual(self.grades(v), [True] * 4)
+        self.assertEqual(loaded_record.conflicts(v, 1.2), list(self.FOURTH_GRADES))
+        self.assertIs(loaded_record.all_sequences_score(v), False)
+        text = "\n".join(loaded_record.fourth_table([(point, v)]))
+        self.assertIn("| `return`, graded | high | 0.5600 |", text)
+        self.assertIn("R 0.4000 V @ 6.800 µs", text)
+        self.assertIn("transitions, band, T6 / T7, T8 |", text)
+
+    def test_nothing_of_the_two_fourth_dips_is_mixed(self):
+        point, fine = run.unit("loaded", "tt", 27, 1.2), run.unit("return", "tt", 27, 1.2)
+        coarse = clean(m_vfall=0.890, **self.timed(m_rel4_step=2e-6, m_rel4_again=0.07, m_4c_relapse=0.008))
+        # The fine trace settles at its own 0.50 V, so its 0.560 V events are 12 % high.
+        found = loaded_record.merged({point: coarse, fine: {**self.timed(m_dip_ref_final=0.50), "m_dip2_step": 9.0}})
+        v = found[point]
+        self.assertEqual((v["m_rel4_step"], v["m_4c_ref_final"], v["m_dip_ref_final"]), (1e-8, 0.50, 0.560))
+        self.assertFalse({"m_rel4_again", "m_4c_relapse", "m_dip2_step"} & set(v))
+        self.assertEqual((v["other_m_rel4_again"], v["other_m_4c_ref_final"]), (0.07, 0.560))
+        self.assertIs(loaded_record.band_score(v, WAVE["4c"]), False)
+        self.assertIs(loaded_record.band_score(v, WAVE["4b60"]), True)
+        # A fine trace without its log leaves the window unscored; the coarse one does not fill it.
+        v = loaded_record.merged({point: clean(**self.timed()), fine: {"m_rel4_step": 1e-8}})[point]
+        self.assertEqual([loaded_record.sequence_score(v, WAVE["4c"]), loaded_record.band_score(v, WAVE["4c"]),
+                          loaded_record.t8_score(v, 1.2, "rel4")], [None] * 3)
+        # One trace only: its own window and baseline, and no second view.
+        v = loaded_record.merged({point: coarse, fine: {}})[point]
+        self.assertEqual((v["m_rel4_again"], v["m_4c_ref_final"]), (0.07, 0.560))
+        self.assertIsNone(loaded_record.other_trace(v))
+        self.assertIsNone(loaded_record.conflicts(v, 1.2))
         self.assertEqual(loaded_record.merged({point: {}, fine: {"m_rel4_step": 1e-8}})[point], {})
 
+    def test_the_t_set_overlap_and_the_sections_come_from_the_models(self):
+        points = [u for u in loaded.units() if u.variant == "loaded"]
+        inside = [u for u in points if loaded_record.in_t_set(u)]
+        self.assertEqual(len(inside), 27)
+        self.assertEqual({u.corner for u in points} - {u.corner for u in inside}, {"bcs", "wcs"})
+        self.assertFalse(loaded_record.in_t_set(run.unit("loaded", "cap_bcs", 27, 1.2)))
+        with mock.patch.object(loaded, "KC", 0.794):
+            self.assertFalse(loaded_record.in_t_set(inside[0]))
+        lines = "\n".join(loaded_record.section_lines())
+        self.assertIn("`cap_bcs` at `bcs`; `cap_wcs` at `wcs`", lines)
+        self.assertIn("`mos_ff` at `ff`, `bcs`", lines)
+        self.assertIn("`cornerPNP.lib`", lines)
+
     def test_record_accounts_for_every_unit(self):
+        for fine, ran, total in ((True, 70, 77), (False, 40, 44)):
+            with self.subTest(fine=fine), mock.patch.object(run, "FINE_RETURN", fine):
+                self.check_record(fine, ran, total)
+
+    def check_record(self, fine, ran, total):
         results = {u: (clean() if u.corner != "wcs" else {}) for u in loaded.units()}
         jobs = {"loaded": {"job": None, "instance": None, "pool": 2, "elapsed_s": 1,
                            "state": None, "pdk_stamp": None, "backend": "local-parallel"}}
         text = loaded_record.markdown(results, {}, jobs, {}, "test", "a synthetic subset")
-        self.assertIn("PARTIAL RECORD: 70 of 77", text)
-        self.assertIn("30 of 33 are verified", text)
+        self.assertIn(f"PARTIAL RECORD: {ran} of {total}", text)
+        self.assertIn("30 of 33 are verified" if fine else "Fine return **off**", text)
+        self.assertIn(f"RESET_PATH_FINE_RETURN={int(fine)} ", text)
         self.assertIn("30 verified of 33 points", text)
-        self.assertIn("a verified unit at 30 of the T-set's 315 points (33 were asked for)", text)
+        self.assertIn("a verified unit at 27 of the T-set's 315 points (27 were asked for)", text)
+        self.assertIn("The other 6 points asked for (`bcs`, `wcs`, 3 verified)", text)
         self.assertNotIn("XCH", text)
         for u in loaded.units():
             if u.corner == "wcs":
                 self.assertIn(f"`{u.uid}`", text.split("## Units without a verified result")[1])
         for start, stop in (("## Readiness and A's band", "## W-slow: comparator"),
-                            ("## Pin transitions", "## Control")):
+                            ("## Pin transitions", "## Fourth dip")):
             table = text.split(start)[1].split(stop)[0]
             self.assertEqual(sum(bool(re.match(r"\| \w+, -?\d+ \|", line))
                                  for line in table.splitlines()), 30 * len(loaded_record.WAVES))

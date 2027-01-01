@@ -398,6 +398,21 @@ stand; these verdicts in them, and in the tables above, should not be used:
   require that reading, and now does.
 - **T8.** The 1 µs floor was read where the pin leaves 0.20 V, not at released
   high. The W-slow start could not be resolved: its bracket spans 228 µs.
+- **R5, no release below 0.92 V.** It was read at the first 0.20 V crossing, not
+  at §2.5's released high, and did not look at the pin's state when the window
+  opens at 0.4 V. A pin that leaves 0.20 V early and is released above 0.92 V
+  would read outside; one already released at 0.4 V that drops and releases again
+  would read within. The 100 µs start before the dips had no such row.
+- **T-set coverage.** The records count every verified point toward the T-set's
+  315. The `bcs` and `wcs` joints at nominal k_C are not in it: 27 of the 33 points
+  overlap it, and 5 of the 10 verified fleet points. The joints load
+  `cap_bcs` / `cap_wcs`, not `cap_typ` as the records say; those sections add no spread.
 
 The recorder now grades each waveform alone and logs every crossing. The old
 transcripts do not hold those logs, so they cannot be graded again in full.
+
+Where a point has both a `loaded` and a `return` unit, the fourth dip (the 0.40 V
+hold and its 12 V/s return) is graded on the `return` trace alone: its own initial
+state, hold, event log, steps and settled `vref`. The third dip of that trace is a
+flat rail, so the two histories differ and are not mixed. The `loaded` trace of the
+same dip is graded beside it and every disagreement is listed.

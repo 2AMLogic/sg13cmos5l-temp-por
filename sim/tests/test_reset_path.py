@@ -277,6 +277,15 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("PARTIAL RECORD: 4 of 132", text)
         self.assertIn("| T6, 3 µs fault at 0.60 V | 1 | 0 | 0 | 23 |", text)   # k_C ends: 24 units, 1 run
         self.assertIn("| T6, 3 µs fault at 0.60 V | 2 | 0 | 0 | 79 |", text)   # k_C = 1.000: 81 units, 2 run
+        # The provenance names every changed line, each under its own device group.
+        self.assertIn("with only `XRTP`, `XRB`, `XRB2`, `XCF`, `XC2` changed", text)
+        capacitors, divider = text.split("- Capacitors: ")[1].split("- Supply divider: 3 `rppd` resistors")
+        for name in port.CAPACITOR_LINES:
+            self.assertIn(f"  - `{name}`: ", capacitors)
+        self.assertNotIn("XR", capacitors)
+        self.assertIn("Total MoM area 3880 µm² against 3321 µm² of MIM, +16.8%", capacitors)
+        for name in port.DIVIDER_LINES:
+            self.assertIn(f"  - `{name}`: ", divider)
         self.assertIn("1 of 1 verified controls released and then asserted", text)
         self.assertIn("| nocap_tt_27_120 | 0.600 | -0.600 | 0.8900 | 10.00 | fails as required |", text)
         self.assertIn("1 of 1 compared units moved", text)

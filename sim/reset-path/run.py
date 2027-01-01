@@ -363,8 +363,11 @@ def transient(step: str, stop: float) -> list[str]:
 
 
 def rising_search(key: str, rate: float, step: str, pause: float = 0., start: float = 0.,
-                  base: float = 0., iters: int = BISECT_ITERS) -> list[str]:
+                  base: float = 0., iters: int = BISECT_ITERS, lo: str = f"{BISECT_LO_V}",
+                  hi: str = f"{BISECT_HI_V}") -> list[str]:
     """Bracket release using the applicable ramp and optional 0.4 V pause.
+    `lo` and `hi` are the first two trial levels: numbers, or vectors of the
+    constant plot when a finished search is refined. Both are simulated again.
 
     The rail leaves `base` at `start`, so it reaches the search level at
     `start + (level - base) / rate + pause`.
@@ -375,8 +378,8 @@ def rising_search(key: str, rate: float, step: str, pause: float = 0., start: fl
         setplot const
         alter vrate = {rate:g}
         alter vpause = {_f(pause)}
-        let lo = {BISECT_LO_V}
-        let hi = {BISECT_HI_V}
+        let lo = {lo}
+        let hi = {hi}
         let it = 0
         let bracket = 1
         while it lt 2 or (it lt {2 + iters} and bracket)

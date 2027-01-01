@@ -42,16 +42,36 @@ R5 are those of DR-0003, fixed before any simulation.
 RESET_PATH_FINE_RETURN=0 python3 reset-path/loaded.py submit _build/loaded-N   # 44 units, 7 batch jobs
 RESET_PATH_FINE_RETURN=0 python3 reset-path/loaded.py record _build/loaded-N RECORD_ID
 python3 reset-path/loaded.py local _build/probe '^loaded_tt_27_120$'           # one unit on this host
+python3 reset-path/loaded.py submit _build/fine-N --detach    # 77 units, 12 jobs; launch and come back
+python3 reset-path/loaded.py collect _build/fine-N            # its finished jobs; launches nothing
 ```
 
 - **33 `loaded` units**: the 11 corners of `sim/reset-ref/campaign.py` at −40,
   27 and 125 °C, 1.2 V, `k_C` 1. Each runs the 12 V/s round trip with its
   bisection (`W-slow`), the 10 µs edge with its own bisection (`W-fast`) and
   the four dips of `dips_wave`, all from a discharged rail.
+- **33 `return` units**, with the fine return on (the default): the same circuit
+  on the dips alone, with the 12 V/s return from 0.4 V at 10 ns and its own
+  bracket. At the archived throughput that trace takes 40 minutes or more a
+  unit and can hit the unit timeout at the cold points, so it has decks of its
+  own: a `return` unit that times out leaves one T8 edge unscored, not a point.
 - **11 `bypass` units**, −40 °C: the comparator reads A's `vref` directly, so
   only the qualifier is removed. The recorder must find an early "good" there.
 - `ready`, the comparator's decision (`xdut.cmp`) and `RST_N` are measured
   separately at every event, with `VDD` and A's `vref` at that instant.
+- Every crossing of `ready`, the comparator and the pin is counted and logged
+  with its `VDD` in each window (the start, the descent, `W-fast`, and each dip
+  from its fall to the next dip, hold included). The recorder grades each
+  window alone against the one sequence §2.5 allows there.
+- T8 runs from the rising trip to **released high** for both limits
+  (`spec/target-spec.md`, T8). On the W-slow start a second trace steps 10 ns
+  around the release and the bisection continues to 10.7 µV, since 2.7 mV is
+  228 µs at 12 V/s. `record.py`, the sibling's scorer, still reads the 1 µs
+  floor where the pin leaves 0.20 V.
+- The `bypass` control passes only on a comparator or pin measured high on the
+  way up with `VDD` below 0.92 V, 0.4 V included.
+- Records `20270101-162753-49e5cf0` and `20270101-164614-fd7c928` predate these
+  three rules; DR-0003 section 7.4 says which of their verdicts not to use.
 - The sibling's deck forces time points in the dip windows with an XSPICE
   `triangle` source. ngspice then runs **every** transient of the deck at
   `trtol = 1`, which made a cold 12 V/s ramp with A about twenty times

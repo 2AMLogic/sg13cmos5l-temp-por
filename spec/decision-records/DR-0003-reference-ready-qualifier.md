@@ -370,3 +370,34 @@ released the reset at 0.896 V. The circuit of section 6 is a first attempt
 that failed its pre-registered checks, recorded as such. This record asks
 for no ratification of the circuit; it stays `proposed` so the checks,
 the bench and the failures are on file for the next design.
+
+### 7.4 Corrections to how 7.1 and 7.2 were graded
+
+Review of this record's PR found that the recorder which wrote both records
+could hide a miss. The records are kept as written and their measured values
+stand; these verdicts in them, and in the tables above, should not be used:
+
+- **Transition counts.** They were one total over all four dips. At `bcs`,
+  −40 °C the pin falsely asserts and releases on the 1 µs dip and misses the
+  V_fall − 50 mV fault; the two cancel, and that is the **only** point counted
+  within. No point of 7.1 has the right transitions on every waveform.
+- **A release in the 0.40 V hold, not reported.** At `pnp_bcs`, −40 °C the pin
+  leaves 0.20 V again 6.8 µs into the 100 µs hold, at `VDD` = 0.40 V
+  (`m_4c_relapse` in the archive), after asserting at 3.7 µs. The review's
+  replay has it above 0.20 V for 0.386 µs. The record shows only "T6 / T7
+  outside" for that dip.
+- **R3 and R4.** The fault returns were scored without the `ready` rise, and the
+  1 µs dip's and the 12 V/s return were not scored. At `pnp_bcs`, −40 °C `ready` rises
+  on the return from the 3 µs, 0.60 V fault with `vref` 22.7 % **low** (0.4331 V
+  against 0.5605 V). The R3 column of the W-slow table used only the lowest
+  `vref` while ready and read "within" beside +2.07 % at the `ready` rise.
+- **The control.** It could pass on chatter or on the descent alone. The verdict
+  itself stands for all five verified controls: the archived transcripts have the
+  comparator and the pin above half the rail at `VDD` = 0.40 V on the way **up**
+  (`cmp_initial` +0.15 to +0.20 V, `pin_initial` +0.20 V). The recorder did not
+  require that reading, and now does.
+- **T8.** The 1 µs floor was read where the pin leaves 0.20 V, not at released
+  high. The W-slow start could not be resolved: its bracket spans 228 µs.
+
+The recorder now grades each waveform alone and logs every crossing. The old
+transcripts do not hold those logs, so they cannot be graded again in full.

@@ -272,7 +272,8 @@ def event_step(v, vc, tag, event):
         if step is not None and step > 0 and event + step <= end:
             return step
         return run.DIP_MAX_STEP_S
-    return {"ramp": 10e-6, "fast": 50e-9, "cold1": 0.5e-6, "cold2": 50e-9}[tag]
+    # A refined trace (loaded.py) measures the step it took across its event.
+    return v.get(f"m_{tag}_step") or {"ramp": 10e-6, "fast": 50e-9, "cold1": 0.5e-6, "cold2": 50e-9}[tag]
 
 
 def release_rail(v, vc, tag):

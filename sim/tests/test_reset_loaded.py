@@ -14,14 +14,52 @@ port, run, record, loaded, loaded_record = load_bench(
 (campaign,) = load_bench("reset-ref", "campaign")
 
 
+def window(w, *, pin0, vdd0, rdy=(), cmp=(), rel=(), ast=(), lv=(), low=()) -> dict:
+    """One window's log. Events are (time, VDD[, vref]); `low` names nodes that went low."""
+    out = {f"m_{w}_pin0": pin0, f"m_{w}_vdd0": vdd0}
+    for key, events in (("rdy", rdy), ("cmp", cmp), ("rel", rel), ("ast", ast), ("lv", lv)):
+        out[f"m_{w}_n_{key}"] = float(len(events))
+        for n, event in enumerate(events, 1):
+            for name, value in zip(("at", "vdd", "ref"), event):
+                out[f"m_{w}_{key}{n}_{name}"] = value
+    for key in ("rdy", "cmp", "rel"):
+        out[f"m_{w}_{key}_min"] = -0.4 if key in low else 0.4
+    return out
+
+
+MARKS = run.dips_wave(1.2).marks
+WAVE = {w[0]: w for w in loaded_record.WAVES}
+
+
+def fault(w, i, **changes) -> dict:
+    """A fault that asserts 1.5 us after the fall and releases 5 us after the return."""
+    a, b = MARKS[f"fall{i}"][0], MARKS[f"rise{i}"][0]
+    values = dict(pin0=1.2, vdd0=1.2, rdy=[(b + 4e-6, 1.2, 0.561)], cmp=[(b + 4.5e-6, 1.2, 0.560)],
+                  rel=[(b + 5e-6, 1.2, 0.560)], ast=[(a + 1.5e-6, 0.6)], lv=[(b + 5e-6, 1.2)],
+                  low=("rdy", "cmp", "rel"))
+    values.update(changes)
+    return window(w, **values)
+
+
 def clean(**changes) -> dict:
-    """Measurements of a unit that is within everything on W-slow."""
+    """Measurements of a unit that is within everything the tests read."""
+    start = dict(pin0=0.001, rdy=[(0.0775, 0.93, 0.561)], cmp=[(0.0801, 0.962, 0.560)],
+                 rel=[(0.0802, 0.9621, 0.560)], lv=[(0.0802, 0.9621)], low=("rdy", "cmp", "rel"))
     values = {
         "m_slow_rdy_min_vdd": 0.90, "m_slow_nrdy_max_vdd": 0.93, "m_slow_ref_final": 0.560,
-        "m_slow_ref_min_ready": 0.558, "m_up_rdy_vdd": 0.93, "m_up_rdy_ref": 0.561,
+        "m_fast_ref_final": 0.560, "m_dip_ref_final": 0.560,
+        "m_slow_cmp_min_vdd": 0.892, "m_slow_pin_min_vdd": 0.892,
+        "m_up_cmp_min_vdd": 0.962, "m_up_pin_min_vdd": 0.9621,
+        "m_down_cmp_min_vdd": 0.892, "m_down_pin_min_vdd": 0.892,
+        "m_up_rdy_vdd": 0.93, "m_up_rdy_ref": 0.561,
         "m_up_cmp_vdd": 0.962, "m_up_cmp_ref": 0.560, "m_up_pin_vdd": 0.9621, "m_up_pin_ref": 0.560,
         "m_cmp_cycle": 1.0, "m_pin_cycle": 1.0, "m_cmp_edges": 2.0, "m_pin_edges": 2.0,
         "m_rdy_edges": 2.0,
+        **window("up", vdd0=0.4, **start), **window("fast", vdd0=0.4, **start),
+        **window("start", vdd0=0.4, **start),
+        **window("down", pin0=1.2, vdd0=1.2, ast=[(0.1277, 0.892)], low=("rdy", "cmp", "rel")),
+        **window("4a", pin0=1.2, vdd0=1.2),
+        **fault("4b60", 2), **fault("4bod", 3), **fault("4c", 4),
     }
     values.update(changes)
     return values
@@ -36,6 +74,9 @@ class GridTests(unittest.TestCase):
         control = [u for u in units if u.variant == "bypass"]
         self.assertEqual([(u.corner, u.temp) for u in control],
                          [(c, -40) for c in campaign.CORNERS])
+        self.assertEqual([(u.corner, u.temp) for u in units if u.variant == "return"], points)
+        with mock.patch.object(run, "FINE_RETURN", False):
+            self.assertEqual({u.variant for u in loaded.units()}, {"loaded", "bypass"})
         self.assertEqual({u.vdd for u in units}, {1.2})
         self.assertEqual(len({u.uid for u in units}), len(units))
 
@@ -93,6 +134,19 @@ class DeckTests(unittest.TestCase):
         control = loaded.deck(run.unit("bypass", "fs", -40, 1.2))
         self.assertNotIn("m_4a_margin", control)          # the control owes only the starts
         self.assertIn("m_up_cmp_vdd", control)
+        self.assertIn("m_up_cmp_min_vdd", control)
+        self.assertNotIn("m_refined_high", control)
+
+    def test_the_fine_return_has_its_own_deck(self):
+        fine = loaded.deck(run.unit("return", "fs", -40, 1.2))
+        self.assertIn("* fine 12 V/s return trace: on", fine)
+        self.assertIn("* fine 12 V/s return trace: off", self.deck)
+        self.assertIn("vrise_rel4_lo", fine)
+        self.assertNotIn("vrise_rel4_lo", self.deck)
+        self.assertNotIn("m_up_n_rel", fine)
+        self.assertGreater(loaded.tick_windows(1.2, True)[3][1] - loaded.tick_windows(1.2)[3][1], 0.06)
+        circuit = [ln for ln in self.lines if ln.startswith("X")]
+        self.assertEqual([ln for ln in fine.splitlines() if ln.startswith("X")], circuit)
 
     def test_deck_is_reproducible_and_carries_its_fingerprint(self):
         self.assertEqual(self.deck, loaded.deck(self.unit))
@@ -103,7 +157,9 @@ class DeckTests(unittest.TestCase):
         for key in ("m_slow_rdy_min_vdd", "m_slow_nrdy_max_vdd", "m_up_rdy_vdd", "m_up_cmp_ref",
                     "m_up_pin_vdd", "m_down_rdy_vdd", "m_fast_rdy_at", "m_fast_cmp_ref",
                     "m_fast_pin_vdd", "m_fast_ref_final", "vrise_fast", "m_rel2_pin_ref",
-                    "m_4bod_rdy_fall", "m_4c_assert_vdd", "m_dip_pin_edges"):
+                    "m_4bod_rdy_fall", "m_4c_assert_vdd", "m_dip_pin_edges", "m_4c_n_rel",
+                    "m_4c_rel2_vdd", "m_4c_ast2_vdd", "m_4b60_rdy1_ref", "m_up_cmp_min_vdd",
+                    "m_down_cmp_min_vdd", "m_refined_high", "vrise_ramp_lo"):
             self.assertIn(key, self.deck, key)
 
     def test_ticks_cover_each_dip_window_and_park_afterwards(self):
@@ -121,60 +177,137 @@ class ScorerTests(unittest.TestCase):
         v = clean()
         self.assertTrue(loaded_record.r1_score(v))
         self.assertTrue(loaded_record.r2_score(v))
-        self.assertTrue(loaded_record.band_score(v, "up", "m_slow_ref_final"))
-        self.assertTrue(loaded_record.ready_band_score(v, "slow", "m_slow_ref_final"))
         self.assertTrue(loaded_record.floor_score(v, "up"))
         self.assertIs(loaded_record.control_score(v), False)
+        self.assertTrue(loaded_record.all_sequences_score(v))
+        self.assertTrue(loaded_record.excursion_score(v))
+        for wave in loaded_record.BAND_WAVES:
+            expected = None if wave[0] == "4a" else True     # nothing moved on the rejected dip
+            self.assertIs(loaded_record.band_score(v, wave), expected, wave[0])
 
     def test_ready_below_the_hold_off_or_late_is_outside(self):
         self.assertIs(loaded_record.r1_score(clean(m_slow_rdy_min_vdd=0.80)), False)
         self.assertIs(loaded_record.r2_score(clean(m_slow_nrdy_max_vdd=0.96)), False)
         self.assertIsNone(loaded_record.r1_score({}))
+        self.assertIs(loaded_record.ready_low_score({"m_4c_rdy_min_vdd": 0.40}, "4c"), False)
+        self.assertIsNone(loaded_record.ready_high_score({}, "4c"))
 
-    def test_a_reference_out_of_its_band_is_outside_and_no_release_is_unscored(self):
-        low = clean(m_up_cmp_ref=0.560 * 0.97)
-        self.assertIs(loaded_record.band_score(low, "up", "m_slow_ref_final"), False)
-        no_release = clean()
-        del no_release["m_up_pin_ref"]
-        self.assertIsNone(loaded_record.band_score(no_release, "up", "m_slow_ref_final"))
-        self.assertIs(loaded_record.ready_band_score(clean(m_slow_ref_min_ready=0.54), "slow",
-                                                     "m_slow_ref_final"), False)
-        self.assertIsNone(loaded_record.ready_band_score(clean(m_slow_ref_min_ready=10.0), "slow",
-                                                         "m_slow_ref_final"))
+    def test_the_ready_rise_counts_on_every_return(self):
+        # pnp_bcs, -40: `ready` rose 22.74 % low on the 3 us fault's return.
+        b = MARKS["rise2"][0]
+        early = clean(**fault("4b60", 2, rdy=[(b + 1e-7, 1.08, 0.4331)]))
+        self.assertIs(loaded_record.band_score(early, WAVE["4b60"]), False)
+        self.assertIs(loaded_record.band_score(early, WAVE["4b60"], low_only=True), True)
+        # The W-slow `ready` rise 2.07 % high is a miss although the minimum is in band.
+        high = clean(m_up_rdy1_ref=0.560 * 1.0207, m_up_ref_min_ready=0.5597)
+        self.assertIs(loaded_record.band_score(high, WAVE["up"]), False)
+        # Every event in the window is read, a later one included.
+        twice = clean(**fault("4c", 4, cmp=[(b, 0.4, 0.560), (b + 1e-6, 0.4, 0.40)]))
+        self.assertIs(loaded_record.band_score(twice, WAVE["4c"]), False)
+
+    def test_missing_band_evidence_is_unscored_unless_a_miss_was_measured(self):
+        for key in ("m_up_rdy1_ref", "m_up_cmp1_ref", "m_up_rel1_ref", "m_up_n_rdy", "m_up_n_cmp"):
+            v = clean()
+            del v[key]
+            self.assertIsNone(loaded_record.band_score(v, WAVE["up"]), key)
+            v["m_up_rel1_ref" if key != "m_up_rel1_ref" else "m_up_cmp1_ref"] = 0.560 * 0.97
+            self.assertIs(loaded_record.band_score(v, WAVE["up"]), False, key)
+        missed = clean(**fault("4bod", 3, rdy=[], cmp=[], rel=[], ast=[], lv=[], low=()))
+        self.assertIsNone(loaded_record.band_score(missed, WAVE["4bod"]))
 
     def test_the_low_side_row_passes_a_high_reference_and_fails_a_low_one(self):
-        high = clean(m_up_cmp_ref=0.560 * 1.10)
-        self.assertIs(loaded_record.band_score(high, "up", "m_slow_ref_final"), False)
-        self.assertIs(loaded_record.low_side_score(high, "up", "m_slow_ref_final"), True)
-        low = clean(m_up_pin_ref=0.560 * 0.97)
-        self.assertIs(loaded_record.low_side_score(low, "up", "m_slow_ref_final"), False)
-        no_release = clean()
-        del no_release["m_up_pin_ref"]
-        self.assertIsNone(loaded_record.low_side_score(no_release, "up", "m_slow_ref_final"))
+        high = clean(m_up_cmp1_ref=0.560 * 1.10)
+        self.assertIs(loaded_record.band_score(high, WAVE["up"]), False)
+        self.assertIs(loaded_record.band_score(high, WAVE["up"], low_only=True), True)
+        low = clean(m_up_rel1_ref=0.560 * 0.97)
+        self.assertIs(loaded_record.band_score(low, WAVE["up"], low_only=True), False)
 
-    def test_the_grader_calls_an_early_good(self):
-        # The comparator reads good at 0.85 V; the pin follows it.
-        early = clean(m_up_cmp_vdd=0.85, m_up_pin_vdd=0.851, m_up_cmp_ref=0.48)
-        self.assertIs(loaded_record.comparator_floor_score(early, "up"), False)
-        self.assertIs(loaded_record.floor_score(early, "up"), False)
-        self.assertIs(loaded_record.control_score(early), True)
-        # The comparator alone is early; the filter kept the pin low.
-        decision_only = clean(m_up_cmp_vdd=0.85)
-        self.assertIs(loaded_record.comparator_floor_score(decision_only, "up"), False)
-        self.assertTrue(loaded_record.floor_score(decision_only, "up"))
-        self.assertIs(loaded_record.control_score(decision_only), True)
-        # Extra transitions on the round trip are an early good as well.
-        chatter = clean(m_cmp_cycle=0.0, m_cmp_edges=4.0)
-        self.assertIs(loaded_record.control_score(chatter), True)
-        # Already high when the window opens at 0.4 V: no rising edge to find.
-        held = clean(m_slow_cmp_min_vdd=0.40, m_slow_pin_min_vdd=0.40)
-        self.assertIs(loaded_record.held_good_score(held), True)
-        self.assertIs(loaded_record.control_score(held), True)
-        # A clean descent keeps both high down to the falling trip, not below the floor.
-        self.assertIs(loaded_record.held_good_score(
-            clean(m_slow_cmp_min_vdd=0.892, m_slow_pin_min_vdd=0.892)), False)
-        self.assertIsNone(loaded_record.held_good_score({}))
+    def test_an_extra_event_in_one_dip_does_not_hide_a_missing_one_in_another(self):
+        # bcs, -40: a false assertion and release on the 1 us dip, none on the overdrive fault.
+        a = MARKS["fall1"][0]
+        v = clean(**window("4a", pin0=1.2, vdd0=1.2, ast=[(a + 1.3e-6, 1.2)], rel=[(a + 1.6e-6, 1.2, 0.64)],
+                           lv=[(a + 1.6e-6, 1.2)], low=("rdy", "cmp", "rel")),
+                  **fault("4bod", 3, rdy=[], cmp=[], rel=[], ast=[], lv=[], low=()),
+                  m_dip_pin_edges=7.0)
+        self.assertIs(loaded_record.sequence_score(v, WAVE["4a"]), False)
+        self.assertIs(loaded_record.sequence_score(v, WAVE["4bod"]), False)
+        self.assertIs(loaded_record.sequence_score(v, WAVE["4b60"]), True)
+        self.assertIs(loaded_record.all_sequences_score(v), False)
+
+    def test_a_release_during_the_hold_is_found_and_listed_with_its_supply(self):
+        # pnp_bcs, -40: 0.386 us above 0.20 V at VDD = 0.40 V, 6.8 us into the hold.
+        a, b = MARKS["fall4"][0], MARKS["rise4"][0]
+        relapse = fault("4c", 4, ast=[(a + 3.7e-6, 0.4), (a + 7.2e-6, 0.4)],
+                        rel=[(a + 6.8e-6, 0.4, 0.08), (b + 0.0435, 0.9228, 0.5816)],
+                        lv=[(a + 6.8e-6, 0.4), (b + 0.0435, 0.9228)])
+        v = clean(**relapse)
+        self.assertIs(loaded_record.sequence_score(v, WAVE["4c"]), False)
+        _, sequence, excursions = loaded_record.pin_sequence(v, "4c")
+        self.assertEqual([(k, vdd) for k, _, vdd in sequence],
+                         [("A", 0.4), ("R", 0.4), ("A", 0.4), ("R", 0.9228)])
+        self.assertEqual(excursions, [])
+        text = "\n".join(loaded_record.transition_table([(run.unit("loaded", "pnp_bcs", -40, 1.2), v)]))
+        self.assertIn("A 0.4000 V @ 3.700 µs, R 0.4000 V @ 6.800 µs, A 0.4000 V @ 7.200 µs", text)
+        # One assertion and one release, but the release is inside the hold.
+        early = clean(**fault("4c", 4, rel=[(a + 6.8e-6, 0.4, 0.08)], lv=[(a + 6.8e-6, 0.4)]))
+        self.assertIs(loaded_record.sequence_score(early, WAVE["4c"]), False)
+
+    def test_an_excursion_is_not_a_transition_and_a_missing_log_is_unscored(self):
+        a = MARKS["fall4"][0]
+        v = clean(**fault("4c", 4, ast=[(a + 1.5e-6, 0.4), (a + 9e-6, 0.4)]))
+        self.assertIs(loaded_record.sequence_score(v, WAVE["4c"]), True)
+        self.assertIs(loaded_record.excursion_score(v), False)
+        v = clean()
+        del v["m_4c_ast1_vdd"]
+        self.assertIsNone(loaded_record.sequence_score(v, WAVE["4c"]))
+        self.assertIsNone(loaded_record.all_sequences_score(v))
+        self.assertIs(loaded_record.sequence_score(clean(m_up_pin0=0.39), WAVE["up"]), False)
+        self.assertIsNone(loaded_record.sequence_score(clean(m_4b60_pin0=0.0), WAVE["4b60"]))
+        self.assertIs(loaded_record.sequence_score(clean(m_up_n_rel=9.0), WAVE["up"]), False)
+
+    def test_the_control_needs_a_measured_high_on_the_way_up(self):
+        never = clean(m_up_cmp_min_vdd=10.0, m_up_pin_min_vdd=10.0, m_cmp_cycle=0.0, m_pin_cycle=0.0,
+                      m_cmp_edges=0.0, m_pin_edges=0.0, m_slow_cmp_min_vdd=10.0, m_slow_pin_min_vdd=10.0)
+        self.assertIs(loaded_record.control_score(never), False)
+        # Chatter or a late fall on the descent is no early good.
+        self.assertIs(loaded_record.control_score(clean(m_cmp_cycle=0.0, m_cmp_edges=4.0)), False)
+        late = clean(m_down_cmp_min_vdd=0.40, m_slow_cmp_min_vdd=0.40)
+        self.assertIs(loaded_record.control_score(late), False)
+        self.assertIs(loaded_record.descent_good_score(late), True)
+        # High at the 0.4 V boundary, or the comparator alone at 0.85 V.
+        self.assertIs(loaded_record.control_score(clean(m_up_cmp_min_vdd=0.40)), True)
+        self.assertIs(loaded_record.control_score(clean(m_up_cmp_min_vdd=0.85)), True)
         self.assertIsNone(loaded_record.control_score({}))
+        self.assertIsNone(loaded_record.control_score({"m_up_cmp_min_vdd": 10.0}))
+        self.assertIs(loaded_record.comparator_floor_score(clean(m_up_cmp_vdd=0.85), "up"), False)
+
+    def test_t8_reads_released_high_for_both_limits(self):
+        # Leaves 0.20 V 0.8 us after the trip, reaches half-rail at 1.2 us.
+        v = {"vrise_fast_lo": 0.9600, "vrise_fast_hi": 0.9601, "m_fast_start": 0.0, "m_fast_end": 0.6}
+        trip = 0.9601 / run.RATE_FAST
+        v |= {"m_fast_t": trip + 0.8e-6, "m_fast_high": trip + 1.2e-6}
+        self.assertIs(record.release_score(v, 1.2, "fast"), False)
+        self.assertIs(loaded_record.t8_score(v, 1.2, "fast"), True)
+        v["m_fast_high"] = trip + 0.8e-6
+        self.assertIs(loaded_record.t8_score(v, 1.2, "fast"), False)
+
+    def test_the_refined_slow_start_resolves_t8(self):
+        trip = 0.96 / run.QS_RATE
+        v = {"vrise_lo": 0.9590, "vrise_hi": 0.9617, "m_ramp_start": 0.0, "m_ramp_end": 0.6,
+             "m_ramp_t": trip + 4e-6, "m_ramp_high": trip + 5e-6}
+        self.assertIsNone(loaded_record.t8_score(v, 1.2, "ramp"))
+        v |= {"vrise_ramp_lo": 0.96 - 5e-6, "vrise_ramp_hi": 0.96 + 5e-6}
+        self.assertIsNone(loaded_record.t8_score(v, 1.2, "ramp"))    # the 10 us step remains
+        v |= {"m_refined_start": 0.0, "m_refined_end": 0.6, "m_refined_t": trip + 4e-6,
+              "m_refined_high": trip + 5e-6, "m_refined_step": 10e-9}
+        self.assertIs(loaded_record.t8_score(v, 1.2, "ramp"), True)
+        v |= {"m_refined_t": trip + 1e-7, "m_refined_high": trip + 1.2e-6}
+        self.assertIsNone(loaded_record.t8_score(v, 1.2, "ramp"))    # the bracket spans the 1 us limit
+        v |= {"m_refined_high": trip + 1.5e-7}
+        self.assertIs(loaded_record.t8_score(v, 1.2, "ramp"), False)
+        v |= {"m_refined_high": trip + 5e-6}
+        v |= {"m_refined_again": trip + 9e-6}
+        self.assertIs(loaded_record.t8_score(v, 1.2, "ramp"), False)
 
     def test_a_split_request_carries_its_pdk_stamp_per_fleet_job(self):
         report = {"environment": {"max_workers": 8, "remote": {"shards": [
@@ -192,25 +325,34 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("worker PDK stamp `store:abc`", lines[2])
         self.assertEqual(loaded_record.shard_facts({}), [])
 
-    def test_transition_counts_name_missing_and_extra(self):
-        rows = [(run.unit("loaded", "tt", 27, 1.2), clean(m_pin_edges=4.0, m_fast_pin_edges=0.0))]
-        text = "\n".join(loaded_record.transition_table(rows))
-        self.assertIn("W-slow round trip, pin: 4 (expected 2, extra)", text)
-        self.assertIn("W-fast, pin: 0 (expected 1, missing)", text)
-        self.assertIs(loaded_record.edges_score(rows[0][1]), False)
+    def test_the_fine_return_replaces_only_that_edge(self):
+        point, fine = run.unit("loaded", "tt", 27, 1.2), run.unit("return", "tt", 27, 1.2)
+        v = clean(m_rel4_step=2e-6, m_rel4_again=0.07)
+        found = loaded_record.merged({point: v, fine: {"m_rel4_step": 1e-8, "m_dip2_step": 9.0}})
+        self.assertEqual(found[point]["m_rel4_step"], 1e-8)
+        self.assertNotIn("m_rel4_again", found[point])
+        self.assertNotIn("m_dip2_step", found[point])
+        self.assertEqual(loaded_record.merged({point: v, fine: {}})[point], v)
+        self.assertEqual(loaded_record.merged({point: {}, fine: {"m_rel4_step": 1e-8}})[point], {})
 
     def test_record_accounts_for_every_unit(self):
         results = {u: (clean() if u.corner != "wcs" else {}) for u in loaded.units()}
         jobs = {"loaded": {"job": None, "instance": None, "pool": 2, "elapsed_s": 1,
                            "state": None, "pdk_stamp": None, "backend": "local-parallel"}}
         text = loaded_record.markdown(results, {}, jobs, {}, "test", "a synthetic subset")
-        self.assertIn("PARTIAL RECORD: 40 of 44", text)
+        self.assertIn("PARTIAL RECORD: 70 of 77", text)
+        self.assertIn("30 of 33 are verified", text)
+        self.assertIn("30 verified of 33 points", text)
+        self.assertIn("a verified unit at 30 of the T-set's 315 points (33 were asked for)", text)
+        self.assertNotIn("XCH", text)
         for u in loaded.units():
             if u.corner == "wcs":
                 self.assertIn(f"`{u.uid}`", text.split("## Units without a verified result")[1])
-        table = text.split("## Readiness on W-slow")[1].split("## W-slow: comparator")[0]
-        self.assertEqual(sum(bool(re.match(r"\| \w+, -?\d+ \|", line))
-                             for line in table.splitlines()), 30)
+        for start, stop in (("## Readiness and A's band", "## W-slow: comparator"),
+                            ("## Pin transitions", "## Control")):
+            table = text.split(start)[1].split(stop)[0]
+            self.assertEqual(sum(bool(re.match(r"\| \w+, -?\d+ \|", line))
+                                 for line in table.splitlines()), 30 * len(loaded_record.WAVES))
         self.assertIn("| bypass_fs_m40_120 |", text)
         self.assertIn("against a **proposed** row", text)
         self.assertIn("Monte Carlo: not run", text)
@@ -236,7 +378,7 @@ class ScorerTests(unittest.TestCase):
             results, _, unfinished, _, _, _ = loaded_record.collect(out)
             self.assertEqual(results[u], {"m_slow_rdy_min_vdd": 0.9})
             with mock.patch.object(loaded_record, "HERE", Path(tmp)):
-                with self.assertRaises(SystemExit):        # 1 of 44 without a reason
+                with self.assertRaises(SystemExit):        # 1 of 77 without a reason
                     loaded_record.write_record(out, "test")
                 loaded_record.write_record(out, "test", "one synthetic unit")
                 self.assertTrue((Path(tmp) / "records" / "test.md").is_file())

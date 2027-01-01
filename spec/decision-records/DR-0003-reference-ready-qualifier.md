@@ -267,4 +267,49 @@ single-corner runs on this host. None of those runs is evidence.
 
 ## 7. Evidence
 
-*None yet. The campaign record will be linked here.*
+**One point of 33, and it is not a campaign.** Record
+[`20270101-162753-49e5cf0`](../../sim/reset-path/records/20270101-162753-49e5cf0.md) holds the units that ran on
+this host: `tt`, 27 °C, 1.2 V with the qualifier, and the gate-bypassed control at `fs`, −40 °C. The 44-unit
+campaign of the same decks was submitted to the batch fleet three times and
+has no result: see "What did not run" below. Nothing here supports a
+statement about any corner or temperature other than the one recorded.
+
+What that one point shows, against the conflicts section 5 stated in advance:
+
+| Check | `tt`, 27 °C, 1.2 V | Verdict |
+|---|---|---|
+| R1, `ready` low below 0.86 V | `ready` rises at 0.8687 V and stays high down to 0.8524 V on the descent | **outside**, as section 5 expected at 27 °C |
+| R2, `ready` high from 0.955 V | highest supply with `ready` low 0.8687 V | within |
+| R3, A in its own ±2 % band on W-slow | +2.72 % at the `ready` rise (the charge the gate returns to `vref`), −0.16 % at the comparator's decision and at the release, −0.67 % at worst while `ready` is high | **outside** on the high side at the `ready` rise; within at decision and release |
+| R4, the same on W-fast | `ready` at 14.5 µs, comparator 14.8 µs, pin 15.1 µs, all at the full 1.2 V; `vref` +10.2 %, +18.9 %, +10.7 % | **outside**, high side only. A reference that is high holds the reset; the low-side row is within |
+| R5, pin and comparator | comparator good and pin released at 0.9605 V on W-slow; one release on each start; none below 0.92 V | within on both starts; **outside** on the transition count of the dips (next row) |
+| 3 µs faults at 0.60 V and at V_fall − 50 mV | `RST_N` does not assert in either; three pin transitions on the dip waveform, seven expected. `ready` does not fall in either fault | **outside** (T6, reported; section 6.6 says why) |
+| Step to 0.4 V for 100 µs | `ready` falls 6.9 µs after the step, the pin reaches 0.20 V after 12.8 µs | **outside** (T6 / T7, reported) |
+| 1 µs dip to 0.60 V | rejected | within (T5, reported) |
+| Control: the gate bypassed, `fs`, −40 °C | the comparator and the pin are high with the supply at 0.40 V on the 12 V/s round trip, and the comparator makes four transitions instead of two. On the 10 µs edge the comparator is high at 0.44 V and the pin at 0.52 V, three transitions each | the grader calls it: **fails as required** |
+| T3 | bisected rising trip 0.9582 to 0.9609 V on W-slow and on W-fast | within |
+| T4 | V_fall 0.8921 V, paired hysteresis 65.9 to 68.9 mV, one release and one assertion | within |
+| T8 | 7.1 to 7.2 µs on W-fast: within. W-slow, both fault returns and the 12 V/s return: unscored (no release to time, or the step is too coarse) | within on one edge, unscored on four |
+
+What did not run:
+
+- **32 of 33 qualified points and 10 of 11 controls.** The fleet refused the
+  first submission before launch (`batch_job_ceiling_exceeded`; the request
+  now states a whole-job bound). The second ran the draft of section 6.6 that
+  was withdrawn, and was cancelled. The third, of the committed netlist, was
+  refused at launch for capacity (`batch_no_capacity`, limit
+  `shared_vcpu_budget`, 600 s capacity wait exhausted) and had produced no
+  result when this was written. The grid was not run on this host: the host
+  rules reserve it for the fleet.
+- **The cold and hot points, where the conflicts of section 5 bite.** R2 at
+  `ss` and `fs`, −40 °C (under 1 mV of room in the probes) and T4 at the same
+  points are unmeasured. So is R1 at 125 °C.
+- **The same-point comparison for the control.** The qualified unit at the
+  control's point did not run.
+- The fine 12 V/s return (the record is at `RESET_PATH_FINE_RETURN=0`), 1.08
+  and 1.32 V, the capacitor scale, three of the five ramp rates, `D-cold`,
+  Monte Carlo and mismatch.
+
+The qualifier as committed is **not fit to drive a reset**: at the one point
+measured it misses R1, lets `vref` out of band on the high side when the gate
+closes, and does not assert in a 3 µs fault.

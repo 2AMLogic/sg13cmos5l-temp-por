@@ -36,12 +36,4 @@ XQ4N ready readyb 0 0 sg13_lv_nmos w=1u l=0.5u ng=1 m=1
 * --- gate: fails high. NMOS-only pass device: it conducts only once ready is
 * well above vref, by which point the pull-up is off (break before make).
 XGP vrefq ready vdd vdd sg13_lv_pmos w=1u l=1u ng=1 m=1
-XGN vref ready gm 0 sg13_lv_nmos w=10u l=0.13u ng=1 m=1
-* --- hold: the comparator's reference must outlast a supply fault. A's vref
-* collapses within about a microsecond of a fast fall and would take the
-* comparator's reference down with it (a false "good" in the fault); XRH and
-* XCH (about 10 us) keep vrefq near its pre-fault value until the filter has
-* asserted or the detector has dropped ready, and they slow the charge XGN
-* returns to vref when the gate closes.
-XRH gm vrefq 0 rhigh w=0.5u l=2500u
-XCH vrefq 0 cap_cmomf w=34u l=34u mmin=1 mmax=4
+XGN vref ready vrefq 0 sg13_lv_nmos w=10u l=0.13u ng=1 m=1

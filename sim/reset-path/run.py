@@ -63,7 +63,8 @@ KC_ENDS = (0.794, 1.206)
 KC_WITH_RESISTOR_EXTREMES = ("res_bcs", "res_wcs", "bcs", "wcs")
 
 # Bench parameters of the ideal reference (not a designed circuit).
-VREF_V = 0.75               # level at the vref pin
+VREF_V = 0.558              # level at the vref pin: candidate A's nominal, which the divider
+                            # is scaled for since issue #25 (0.75 V in record 20261229-045104-a2fad36)
 T_REF_S = 0.0               # the reference rises from t = 0 ...
 T_REF_RISE_S = 1e-6         # ... in 1 us, and then stays
 
@@ -85,6 +86,13 @@ WORKERS = 8                 # ngspice processes per fleet instance (one per phys
 UNIT_TIMEOUT_S = 3300       # the full TT deck with the 10 ns return took 2570 s on SG13G2
 FLEET_JOB_CEILING_S = 3600  # max_job_seconds in the archived sim fleet reports
 JOB_OVERHEAD_S = 120        # klt's per-job startup allowance
+#: Whole-job bound stated to the fleet. klt otherwise bounds a job by the
+#: serial sum of its decks' timeouts and refuses it against the fleet's
+#: whole-job ceiling before submission (`batch_job_ceiling_exceeded`). A slice
+#: holds at most `batch_unit_limit()` decks, which run WORKERS at a time, so
+#: one wave of UNIT_TIMEOUT_S plus startup is the real bound. Same value as
+#: sim/harness/klt_request.py. A job still running at the bound is killed.
+JOB_TIMEOUT_S = 3500
 POLL_S = 5                  # how often a capped submit checks its batch jobs
 #: An analysis ngspice aborts is retried on these settings, in order, until one
 #: reaches its stop time; the rung that completed is printed as `recoveries_N`.
@@ -240,6 +248,15 @@ def npu_wave(vc: float) -> Wave:
     return w
 
 
+def fast_wave(vc: float) -> Wave:
+    """`W-fast` of spec section 2.3: 0.12 V/us to the corner supply, 2 ms hold.
+    The loaded bench (loaded.py) starts a discharged circuit on it."""
+    w = Wave()
+    w.to(vc, rate=RATE_FAST, name="ramp")
+    w.hold(HOLD_S)
+    return w
+
+
 def pwl(name: str, points: list[tuple[float, float]]) -> str:
     body = " ".join(f"{t:.12g} {v:.9g}" for t, v in points)
     return f"V{name} {name} 0 PWL({body})"
@@ -346,8 +363,11 @@ def transient(step: str, stop: float) -> list[str]:
 
 
 def rising_search(key: str, rate: float, step: str, pause: float = 0., start: float = 0.,
-                  base: float = 0., iters: int = BISECT_ITERS) -> list[str]:
+                  base: float = 0., iters: int = BISECT_ITERS, lo: str = f"{BISECT_LO_V}",
+                  hi: str = f"{BISECT_HI_V}") -> list[str]:
     """Bracket release using the applicable ramp and optional 0.4 V pause.
+    `lo` and `hi` are the first two trial levels: numbers, or vectors of the
+    constant plot when a finished search is refined. Both are simulated again.
 
     The rail leaves `base` at `start`, so it reaches the search level at
     `start + (level - base) / rate + pause`.
@@ -358,8 +378,8 @@ def rising_search(key: str, rate: float, step: str, pause: float = 0., start: fl
         setplot const
         alter vrate = {rate:g}
         alter vpause = {_f(pause)}
-        let lo = {BISECT_LO_V}
-        let hi = {BISECT_HI_V}
+        let lo = {lo}
+        let hi = {hi}
         let it = 0
         let bracket = 1
         while it lt 2 or (it lt {2 + iters} and bracket)
@@ -667,14 +687,15 @@ def job_dirs(out: Path, group: str) -> list[Path]:
     return whole + parts
 
 
-def write_campaign(directory: Path, members: list[Unit]) -> Path:
+def write_campaign(directory: Path, members: list[Unit], make_deck=None) -> Path:
     (directory / "decks").mkdir(parents=True, exist_ok=True)
     entries = []
     for u in members:
-        (directory / "decks" / f"{u.uid}.spice").write_text(deck(u))
+        (directory / "decks" / f"{u.uid}.spice").write_text((make_deck or deck)(u))
         entries.append({"id": u.uid, "deck": f"decks/{u.uid}.spice", "timeout_s": UNIT_TIMEOUT_S})
     request = directory / "request.json"
-    payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS}}
+    payload = {"models": {"pdk": PDK["default_variant"]}, "decks": entries, "options": {"max_workers": WORKERS},
+               "batch": {"job_timeout_s": JOB_TIMEOUT_S}}
     request.write_text(json.dumps(payload, indent=1) + "\n")
     return request
 
@@ -818,13 +839,13 @@ def submit(out: Path, pattern: str, backend: str = "batch", units_per_job: int |
 
 
 def submit_klt_split(out: Path, groups: dict[str, list[Unit]], size: int, wait: str,
-                     concurrent: int) -> int:
+                     concurrent: int, make_deck=None) -> int:
     """One klt invocation per group; klt splits and queues the slices."""
     running = []
     for group, members in groups.items():
         directory = out / group
         directory.mkdir(parents=True, exist_ok=False)
-        request = write_campaign(directory, members)
+        request = write_campaign(directory, members, make_deck)
         cmd = ["klt", "sim", str(request), "--backend", "batch", "--wait-for-capacity", wait,
                "--max-units-per-job", str(size), "--max-concurrent-jobs", str(concurrent),
                "-o", str(directory / "artifacts"),

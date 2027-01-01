@@ -43,14 +43,35 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(port.UPSTREAM.read_bytes()).hexdigest(),
                          port.SOURCE_SHA256)
 
-    def test_every_difference_is_the_two_capacitors(self):
+    def test_every_difference_is_a_listed_capacitor_or_divider_line(self):
         differences = port.list_differences()
         self.assertEqual([a for a, _, _ in differences], [d[1] for d in port.DIFFERENCES])
         self.assertEqual([b for _, b, _ in differences], [d[2] for d in port.DIFFERENCES])
-        for a, b, _ in differences:
-            self.assertIn("cap_cmim", a)
-            self.assertIn("cap_cmomf", b)
-            self.assertEqual(a.split()[1:3], b.split()[1:3])   # same nodes
+        self.assertEqual([d[0] for d in port.DIFFERENCES],
+                         [*port.DIVIDER_LINES, *port.CAPACITOR_LINES])
+        for a, b, why in differences:
+            self.assertNotEqual(why, "NOT LISTED")
+            if a.split()[0] in port.CAPACITOR_LINES:
+                self.assertIn("cap_cmim", a)
+                self.assertIn("cap_cmomf", b)
+                self.assertEqual(a.split()[1:3], b.split()[1:3])   # same nodes
+            else:
+                # A divider line keeps its device, nodes and width: only the length moves.
+                strip = lambda line: [f for f in line.split() if not f.startswith("l=")]
+                self.assertEqual(strip(a), strip(b))
+                self.assertIn("rppd", a)
+
+    def test_divider_lengths_give_the_documented_ratios(self):
+        length = {d[0]: float(re.search(r"l=([0-9.]+)u", d[2])[1])
+                  for d in port.DIFFERENCES if d[0] in port.DIVIDER_LINES}
+        upstream = {d[0]: float(re.search(r"l=([0-9.]+)u", d[1])[1])
+                    for d in port.DIFFERENCES if d[0] in port.DIVIDER_LINES}
+        top, low, leg = (length[name] for name in port.DIVIDER_LINES)
+        self.assertAlmostEqual((top + low) / low, port.DIVIDER_RISE, places=3)
+        self.assertAlmostEqual((low / (top + low)) / ((low + leg) / (top + low + leg)),
+                               port.DIVIDER_FALL_RATIO, places=3)
+        # The released-state total, and so the divider current, is the pin's.
+        self.assertAlmostEqual(sum(length.values()), sum(upstream.values()), places=6)
 
     def test_unlisted_device_change_fails(self):
         original = port.NETLIST.read_text()
@@ -159,6 +180,17 @@ class GridTests(unittest.TestCase):
             request = run.write_campaign(Path(tmp), [run.unit("full", "tt", 27, 1.2)])
             self.assertEqual(json.loads(request.read_text())["models"], {"pdk": variant})
 
+    def test_request_states_a_whole_job_bound_inside_the_fleet_ceiling(self):
+        # Without it klt bounds the job by the serial sum of the deck timeouts
+        # and the fleet refuses the submit before it starts.
+        with tempfile.TemporaryDirectory() as tmp:
+            request = run.write_campaign(Path(tmp), [run.unit("full", "tt", 27, 1.2)])
+            bound = json.loads(request.read_text())["batch"]["job_timeout_s"]
+        self.assertEqual(bound, run.JOB_TIMEOUT_S)
+        self.assertLessEqual(bound, run.FLEET_JOB_CEILING_S)
+        waves = run.batch_unit_limit() // run.WORKERS
+        self.assertGreaterEqual(bound, run.JOB_OVERHEAD_S + waves * run.UNIT_TIMEOUT_S)
+
     def test_capacitor_scale_reaches_the_deck(self):
         for kc in run.KC_ENDS:
             text = run.deck(run.unit("full", "res_bcs", 27, 1.2, kc))
@@ -245,6 +277,15 @@ class ScorerTests(unittest.TestCase):
         self.assertIn("PARTIAL RECORD: 4 of 132", text)
         self.assertIn("| T6, 3 µs fault at 0.60 V | 1 | 0 | 0 | 23 |", text)   # k_C ends: 24 units, 1 run
         self.assertIn("| T6, 3 µs fault at 0.60 V | 2 | 0 | 0 | 79 |", text)   # k_C = 1.000: 81 units, 2 run
+        # The provenance names every changed line, each under its own device group.
+        self.assertIn("with only `XRTP`, `XRB`, `XRB2`, `XCF`, `XC2` changed", text)
+        capacitors, divider = text.split("- Capacitors: ")[1].split("- Supply divider: 3 `rppd` resistors")
+        for name in port.CAPACITOR_LINES:
+            self.assertIn(f"  - `{name}`: ", capacitors)
+        self.assertNotIn("XR", capacitors)
+        self.assertIn("Total MoM area 3880 µm² against 3321 µm² of MIM, +16.8%", capacitors)
+        for name in port.DIVIDER_LINES:
+            self.assertIn(f"  - `{name}`: ", divider)
         self.assertIn("1 of 1 verified controls released and then asserted", text)
         self.assertIn("| nocap_tt_27_120 | 0.600 | -0.600 | 0.8900 | 10.00 | fails as required |", text)
         self.assertIn("1 of 1 compared units moved", text)
